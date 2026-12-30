@@ -70,8 +70,18 @@ function pairScreen(token) {
 
 function unpairedScreen() {
   show(panel(h('h1', {}, 'Set up this counter'),
-    h('p', {}, 'The shop owner opens Counter in their dashboard and chooses Add a device. Then scan that QR code with this device.'),
+    h('p', {}, 'The shop owner opens Counter in their dashboard and chooses Add a device. Then scan that QR code here.'),
+    primary('Scan the setup code', scanSetup),
     h('p', {}, h('a', {href: '/login'}, 'Owner sign-in'))))
+}
+
+/** Pair from inside the page. An app on the home screen can't be opened by a scanned link. */
+function scanSetup() {
+  const here = text => URL.canParse(text) && new URL(text).origin === location.origin && text.match(/\/pair#([\w-]{20,})$/)?.[1]
+  const [view, status, begin] = viewfinder(here, pairScreen, 'Point the camera at the code in the owner’s dashboard.',
+    'That isn’t a setup code. Ask the owner to choose Add a device.', () => 'Or open the setup link in this browser.')
+  show(h('section', {className: 'panel scan'}, h('h1', {className: 'quiet'}, 'Scan the setup code'), view, status, link('Cancel', unpairedScreen)))
+  begin()
 }
 
 function pausedScreen() {
@@ -104,19 +114,33 @@ function pinScreen(person) {
 function scanScreen(message = '') {
   clearInterval(undoTimer)
   pending.clear()
-  const video = h('video', {muted: true, playsinline: true, 'aria-label': 'Camera view'})
-  const status = h('p', {className: 'scan-status', role: 'status'}, message || 'Point the camera at the customer’s QR code.')
+  const [view, status, begin] = viewfinder(cardCode, code => visit({code}, {}, true), message || 'Point the camera at the customer’s QR code.',
+    'That QR code isn’t a loyalty card. Ask the customer to open their card.', () => {
+      const typing = $('details')
+      typing.open = true
+      typing.querySelector('summary').hidden = true
+      return 'Type the code instead.'
+    })
   show(h('section', {className: 'panel scan'}, h('h1', {className: 'quiet'}, 'Scan a card'),
-    h('div', {className: 'viewfinder'}, video), status,
+    view, status,
     h('details', {}, h('summary', {}, 'Type the code instead'), form([
       field('Card code', 'code', {maxlength: '20', autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false', required: true}),
       primary('Continue'),
     ], ({code}) => visit({code}, {}, true))),
     link('Customer lost their card', findScreen)))
-  camera(video, status)
+  begin()
 }
 
-async function camera(video, status) {
+/** A camera view. `read` pulls what we want out of a QR code's text, and `found` gets it once. */
+let resume
+function viewfinder(read, found, prompt, refusal, blocked) {
+  const video = h('video', {muted: true, playsinline: true, 'aria-label': 'Camera view'})
+  const status = h('p', {className: 'scan-status', role: 'status'}, prompt)
+  resume = () => camera(video, status, read, found, refusal, blocked)
+  return [h('div', {className: 'viewfinder'}, video), status, resume]
+}
+
+async function camera(video, status, read, found, refusal, blocked) {
   stopCamera()
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw new DOMException('', 'NotSupportedError')
@@ -129,12 +153,9 @@ async function camera(video, status) {
   } catch (problem) {
     if (!video.isConnected) return
     video.parentElement.hidden = true
-    const typing = $('details')
-    typing.open = true
-    typing.querySelector('summary').hidden = true
-    status.textContent = problem.name === 'NotAllowedError'
-      ? 'Camera access is off. Allow it in the browser’s settings for this site, or type the code.'
-      : 'This device’s camera isn’t available. Type the code instead.'
+    const instead = blocked()
+    status.textContent = `${problem.name === 'NotAllowedError' ? 'Camera access is off. Allow it in the browser’s settings for this site.'
+      : 'This device’s camera isn’t available.'} ${instead}`
     return
   }
   looping = true
@@ -149,17 +170,17 @@ async function camera(video, status) {
       canvas.height = Math.round(video.videoHeight * scale)
       context.drawImage(video, 0, 0, canvas.width, canvas.height)
       const image = context.getImageData(0, 0, canvas.width, canvas.height)
-      const found = window.jsQR(image.data, image.width, image.height, {inversionAttempts: 'dontInvert'})
-      if (found?.data) {
-        const code = cardCode(found.data)
-        if (code) {
+      const text = window.jsQR(image.data, image.width, image.height, {inversionAttempts: 'dontInvert'})?.data
+      if (text) {
+        const wanted = read(text)
+        if (wanted) {
           stopCamera()
           navigator.vibrate?.(60)
-          return visit({code}, {}, true)
+          return found(wanted)
         }
-        if (rejected !== found.data) {
-          rejected = found.data
-          status.textContent = 'That QR code isn’t a loyalty card. Ask the customer to open their card.'
+        if (rejected !== text) {
+          rejected = text
+          status.textContent = refusal
         }
       }
     }
@@ -189,6 +210,7 @@ async function act(path, body, about = {}) {
   try {
     const result = await api(path, action.body)
     pending.clear()
+    if (result.send) api('/api/counter/send', {}).catch(() => {})  // Wallet cards update on their own time.
     return result
   } catch (problem) {
     if (!(problem instanceof ApiError)) throw problem
@@ -397,7 +419,7 @@ $('#out').addEventListener('click', async () => {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return stopCamera()
   const video = $('video')
-  if (video && !stream) camera(video, $('.scan-status'))
+  if (video && !stream) resume()
 })
 navigator.wakeLock?.request('screen').catch(() => {})
 start()

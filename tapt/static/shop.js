@@ -18,9 +18,12 @@ function codeFromLink() {
 
 async function start() {
   const code = codeFromLink()
+  const asked = new URLSearchParams(location.search).get('wallet')
+  if (asked) history.replaceState(null, '', location.pathname)
   try {
-    let data = await api(url)
+    const data = await api(url)
     render(data)
+    if (asked) toast(asked === 'busy' ? 'Too many tries just now. Wait a few minutes and try again.' : 'That couldn’t be added to your wallet. This card still works.')
     if (!code || code === data.card?.code) return
     // Always ask, so a planted link can't quietly collect someone else's visits.
     const swap = data.card ? await ask('Open a different card?',
@@ -39,10 +42,12 @@ async function start() {
   }
 }
 
+let wallets = {}
 let last  // The card as last shown, so a new stamp can be seen landing.
 
 function render(data) {
   const {shop, card} = data
+  wallets = data.wallet ?? {}
   const before = card && last?.code === card.code ? last : null
   last = card
   document.title = `${shop.name} loyalty card`
@@ -98,6 +103,7 @@ function renderCard(shop, card, before) {
     h('code', {className: 'code'}, spaced(card.code)),
     shop.status === 'paused' && h('p', {className: 'notice'},
       'This card is paused right now. Everything on it is safe.'),
+    walletButtons(),
     h('button', {className: 'secondary', type: 'button', onclick: () => save(shop, privateLink)}, icon('copy'), 'Save my card link'),
     h('p', {className: 'fine'}, 'Keep the link private. Anyone who has it can use your card.'))
   view.lastChild.classList.add('center')
@@ -105,6 +111,17 @@ function renderCard(shop, card, before) {
   const cheapest = Math.min(...(shop.prizes ?? []).map(prize => prize.cost))
   if (before && (card.rewards > before.rewards || before.points < cheapest && card.points >= cheapest)) celebrate(shop)
   stayLit()
+}
+
+/** Add to the phone's own wallet. A phone sees its own kind, and a computer sees both. */
+function walletButtons() {
+  const phone = /iPhone|iPod/.test(navigator.userAgent) ? 'apple' : /Android/.test(navigator.userAgent) ? 'google' : ''
+  const buttons = [['apple', 'Add to Apple Wallet'], ['google', 'Add to Google Wallet']]
+    .filter(([kind]) => wallets[kind] && (!phone || phone === kind))
+  return buttons.length > 0 && h('div', {className: 'wallets'}, buttons.map(([kind, text]) => {
+    const official = wallets.badges?.includes(kind)
+    return h('a', {href: `${url}/wallet/${kind}`, className: official ? 'official' : 'wallet'}, official ? h('img', {src: `/static/wallet/${kind}.svg`, alt: text}) : text)
+  }))
 }
 
 /** Keep the screen on while the code is being held up to a scanner. */

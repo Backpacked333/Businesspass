@@ -1,4 +1,5 @@
 """Start the app on a free port with a fresh database and one ready-made shop."""
+import base64
 import json
 import socket
 
@@ -10,6 +11,9 @@ base.prepare()
 
 from service import auth, db, ledger, shops  # noqa: E402
 from service.web import create_app  # noqa: E402
+from tests.stand_ins import World  # noqa: E402
+
+world = World().start()
 
 with db.tx() as conn:
     operator = auth.create_account(conn, "operator@example.com", "Pat", "operator")
@@ -42,6 +46,14 @@ with db.tx() as conn:
     for n, member in joined:
         conn.execute("UPDATE members SET visits=%s WHERE id=%s", (n % 5, member["id"]))
 
+    # A cafe with wallet cards switched on, and nothing connected yet.
+    cafe = shops.create(conn, "fern", {"name": "Fern Cafe", "goal": 8, "reward": "Free coffee", "color": "#153821", "accent": "#def893",
+                                          "address": "1 Main St, Springfield", "phone": "(201) 555-0123"})
+    conn.execute("UPDATE shops SET wallet=true WHERE id=%s", (cafe["id"],))
+    conn.execute("INSERT INTO staff(shop_id, name, pin_hash) VALUES (%s,'Sam',%s)", (cafe["id"], auth.check_pin("4826")))
+    ready["cafe"] = [auth.pair_link(conn, cafe["id"], f"Till {n}") for n in range(3)]
+ready["google"] = {"issuer": world.google.issuer, "file": world.google.file}
+
 with socket.socket() as probe:
     probe.bind(("127.0.0.1", 0))
     port = probe.getsockname()[1]
@@ -54,4 +66,13 @@ class Server(uvicorn.Server):
         print(json.dumps(ready), flush=True)
 
 
-Server(uvicorn.Config(create_app(), host="127.0.0.1", port=port, log_level="warning")).run()
+app = create_app()
+
+
+@app.post("/test/certificate")
+def certificate(data: dict):
+    """What Apple's website does with an uploaded request."""
+    return {"file": base64.b64encode(world.authority.pass_certificate(data["request"])).decode()}
+
+
+Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")).run()

@@ -1,7 +1,8 @@
 // All shops at a glance. Operators can also create shops and manage who signs in.
-import {$, api, ask, dialog, engraving, failure, field, form, h, icon, link, paint, primary, shareLink, show, signIn,
-  toast} from './ui.js'
+import {$, api, ask, day, dialog, engraving, failure, field, form, h, icon, link, paint, primary, shareLink, show, signIn,
+  product, toast} from './ui.js'
 import {brandFields, number, percent, preview, shopValues, timezones} from './fields.js'
+import {connections} from './wallet.js'
 
 const signOut = async () => {
   await api('/api/logout', {}).catch(() => {})
@@ -37,18 +38,39 @@ async function change(path, body, done) {
 const sum = (shops, key) => shops.reduce((total, shop) => total + shop[key], 0)
 const tile = (label, value) => h('div', {}, h('dt', {}, label), h('dd', {}, value))
 
-function render({shops, accounts}, operator) {
+function render({shops, accounts, wallet}, operator) {
   const quiet = shops.filter(shop => shop.quiet)
   show(h('div', {className: 'hero'}, engraving('tapt'), h('div', {className: 'title'}, h('h1', {}, operator ? 'All shops' : 'Your shops'),
       operator && h('button', {className: 'primary', type: 'button', onclick: newShop}, icon('plus'), 'Add a shop')),
     shops.length > 0 && h('dl', {className: 'tiles'}, tile('Shops', number(shops.length)), tile('Members', number(sum(shops, 'members'))),
       tile('Visits, last 7 days', number(sum(shops, 'visits_7'))), tile('Rewards used, last 30 days', number(sum(shops, 'redeemed_30'))))),
+    operator && walletNotices(wallet),
     quiet.length > 0 && h('p', {className: 'notice'}, quiet.length === 1
       ? `${quiet[0].name} has had no visits in the last 7 days. It may be worth a call.`
       : `${quiet.length} shops have had no visits in the last 7 days: ${quiet.map(shop => shop.name).join(', ')}.`),
     shops.length ? shopTable(shops, operator) : h('section', {className: 'panel'}, h('h2', {}, 'No shops yet'),
-      h('p', {}, operator ? 'Add the first one to get its join page and counter sign.' : 'Ask Tapt to give you access to your shop.')),
+      h('p', {}, operator ? 'Add the first one to get its join page and counter sign.' : `Ask ${product} to give you access to your shop.`)),
+    operator && h('section', {}, h('h2', {}, 'Phone wallets'),
+      h('p', {}, 'Lets customers keep their card in Apple Wallet or Google Wallet. Connect each one once, then turn it on for a shop from that shop’s page.'),
+      connections(wallet.shared, load)),
     operator && people(accounts))
+}
+
+/** Wallet problems an operator can fix. Quiet when nothing is connected. */
+function walletNotices({shared, attention, late, schedule, badges}) {
+  const name = {apple: 'Apple Wallet', google: 'Google Wallet'}
+  const notes = attention.map(each => {
+    const what = `${name[each.platform]}${each.name ? ` for ${each.name}` : ''}`
+    if (each.problem) return `${what} needs attention: ${each.problem}`
+    return new Date(each.expires_at) < new Date() ? `${what} stopped updating on ${day(each.expires_at)}, when its certificate ran out. Renew it below.`
+      : `${what} needs a new certificate before ${day(each.expires_at)}. Renew it below.`
+  })
+  if (late) notes.push(`${number(late)} saved ${late === 1 ? 'card is' : 'cards are'} waiting to update. We keep trying.`)
+  const on = Object.keys(name).filter(platform => shared[platform].state === 'ready')
+  if (on.length && !schedule) notes.push('The every-minute wallet check isn’t set up, so late updates won’t be retried. See the runbook.')
+  const plain = on.filter(platform => !badges.includes(platform))
+  if (plain.length) notes.push(`Before customers use ${plain.map(platform => name[platform]).join(' and ')}, add the official artwork for the button${plain.length > 1 ? 's' : ''}. See the runbook.`)
+  return notes.map(text => h('p', {className: 'notice'}, text))
 }
 
 /** Visits a day as small bars. The numbers beside it say the same in words. */

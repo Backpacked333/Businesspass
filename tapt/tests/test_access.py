@@ -9,10 +9,14 @@ from service import auth, config, db
 from tests.base import PASSWORD, Case
 
 PAGES = {"/", "/login", "/welcome", "/counter", "/pair", "/admin", "/manage", "/manage/{slug}",
-         "/s/{slug}", "/privacy", "/healthz"}
+         "/s/{slug}", "/privacy", "/healthz", "/counter.webmanifest"}
 PUBLIC = {"/api/shops/{slug}", "/api/shops/{slug}/join", "/api/shops/{slug}/open", "/api/shops/{slug}/logo",
           "/api/login", "/api/logout", "/api/welcome", "/api/welcome/finish", "/api/counter/pair",
-          "/api/counter/logout"}
+          "/api/counter/logout", "/api/shops/{slug}/wallet/apple", "/api/shops/{slug}/wallet/google",
+          "/wallet/logo/{slug}/{tag}.png", "/wallet/art/{slug}/{tag}/{filled}-{reached}.png", "/wallet/apple/v1/log",
+          # Apple gives this one no token. It answers only with serials, to a phone that names itself.
+          "/wallet/apple/v1/devices/{device}/registrations/{pass_type}"}
+PHONE = "/wallet/apple/v1/devices/{device}/registrations/{pass_type}/{serial}"
 # A valid body for each write, so a refusal can only come from the access check.
 BODIES = {
     "/api/counter/login": {"staff_id": 1, "pin": "4826"},
@@ -36,6 +40,13 @@ BODIES = {
     "/api/manage/{slug}/devices/{device_id}/revoke": {},
     "/api/manage/{slug}/members/find": {"who": "ana@example.com"},
     "/api/manage/{slug}/members/{member_id}/erase": {},
+    "/api/manage/{slug}/send": {},
+    "/api/counter/send": {},
+    "/api/admin/shops/{slug}/wallet": {"on": True},
+    "/api/admin/wallet/apple/request": {},
+    "/api/admin/wallet/apple/certificate": {"file": "AAAA"},
+    "/api/admin/wallet/google": {"issuer": "1234567", "file": "{}"},
+    PHONE: {"pushToken": "ab" * 32},
 }
 
 
@@ -43,13 +54,15 @@ class Access(Case):
     def routes(self):
         for route in self.app.routes:
             if isinstance(route, APIRoute) and route.path not in PAGES | PUBLIC:
-                yield route.path, "POST" if "POST" in route.methods else "GET"
+                yield route.path, next(iter(route.methods - {"HEAD"}))
 
     def call(self, web, path, method, status):
         url = path.replace("{slug}", "juniper")
         url = re.sub(r"\{\w+_id\}", "1", url)
         if method == "GET":
             return web.get(url, status)
+        if method == "DELETE":
+            return web._check(web.http.delete(url), status)
         return web.post(url, BODIES[path], status)
 
     def snapshot(self):

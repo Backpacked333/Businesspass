@@ -7,15 +7,19 @@ from urllib.parse import urlsplit
 
 from PIL import Image, ImageOps
 
+from . import outbox
+from .auth import clean_email
 from .db import Refused, one
 from .ledger import prizes
 
 BRAND = ("name", "kind", "goal", "reward", "points_per_dollar", "color", "accent", "menu_url", "review_url",
          "instagram_url", "link_label", "link_url")
 PUBLIC = ("slug", "status", "logo_tag") + BRAND
-SETTINGS = BRAND + ("timezone", "wait_minutes", "require_receipt")
+CONTACT = ("address", "phone", "contact_email", "latitude", "longitude")
+SETTINGS = BRAND + CONTACT + ("timezone", "wait_minutes", "require_receipt")
+ON_PASS = BRAND + CONTACT  # What a saved Wallet pass shows.
 LOGO_BYTES = 2 * 1024 * 1024
-RESERVED = {"admin", "api", "counter", "login", "manage", "pair", "static", "welcome"}
+RESERVED = {"admin", "api", "counter", "login", "manage", "pair", "static", "wallet", "welcome"}
 
 
 def public(db, shop: dict) -> dict:
@@ -23,7 +27,9 @@ def public(db, shop: dict) -> dict:
 
 
 def settings(db, shop: dict) -> dict:
-    return {key: shop[key] for key in PUBLIC[:3] + SETTINGS} | {"prizes": prizes(db, shop["id"])}
+    found = {key: shop[key] for key in PUBLIC[:3] + SETTINGS} | {"prizes": prizes(db, shop["id"])}
+    latitude, longitude = found.pop("latitude"), found.pop("longitude")
+    return found | {"location": "" if latitude is None else f"{latitude}, {longitude}", "wallet": shop["wallet"]}
 
 
 def by_slug(db, slug: str) -> dict:
@@ -39,7 +45,7 @@ def clean(db, data: dict) -> dict:
     for key in ("name", "reward"):
         if key in data and not data[key]:
             raise Refused(422, "missing", f"Enter the {'shop name' if key == 'name' else 'reward'}.")
-    for key in ("name", "reward", "link_label"):
+    for key in ("name", "reward", "link_label", "address"):
         if key in data and not data[key].isprintable():
             raise Refused(422, "bad_text", "Remove unusual characters and try again.")
     for key in ("color", "accent"):
@@ -52,10 +58,27 @@ def clean(db, data: dict) -> dict:
             data[key] = https(data[key])
     if bool(data.get("link_label")) != bool(data.get("link_url")) and "link_url" in data:
         raise Refused(422, "bad_link", "Give the extra link both a label and an address.")
+    if data.get("contact_email"):
+        data["contact_email"] = clean_email(data["contact_email"])
+    if data.get("phone") and not re.fullmatch(r"\+?[0-9()][0-9 ().-]{5,24}", data["phone"]):
+        raise Refused(422, "bad_phone", "Enter a phone number such as (212) 555-0123.")
+    if "location" in data:
+        data["latitude"], data["longitude"] = place(data.pop("location"))
     if "timezone" in data and not one(db, "SELECT 1 FROM pg_timezone_names WHERE name=%s",
                                       (data["timezone"],)):
         raise Refused(422, "bad_timezone", "Choose a time zone from the list.")
     return data
+
+
+def place(text: str) -> tuple:
+    """Coordinates as maps apps copy them, such as "40.8126, -73.9626". Empty means none."""
+    if not text:
+        return None, None
+    match = re.fullmatch(r"\(?(-?\d{1,2}(?:\.\d{1,20})?) ?, ?(-?\d{1,3}(?:\.\d{1,20})?)\)?", text)
+    latitude, longitude = map(float, match.groups()) if match else (999, 999)
+    if abs(latitude) > 90 or abs(longitude) > 180 or latitude == longitude == 0:
+        raise Refused(422, "bad_location", "Enter a location such as 40.8126, -73.9626.")
+    return round(latitude, 6), round(longitude, 6)
 
 
 def https(url: str) -> str:
@@ -117,12 +140,15 @@ def update(db, shop_id: int, data: dict) -> dict:
     if data.get("kind", shop["kind"]) != shop["kind"] and one(
             db, "SELECT 1 FROM members WHERE shop_id=%s LIMIT 1", (shop_id,)):
         raise Refused(409, "kind_locked", "Customers already have cards here, so the card type can’t change.")
-    _complete({**shop, **data}, data["prizes"] if "prizes" in data else prizes(db, shop_id))
+    before, offered = shop, prizes(db, shop_id)
+    _complete({**shop, **data}, data["prizes"] if "prizes" in data else offered)
     if fields := [key for key in SETTINGS if key in data]:
         shop = one(db, f"UPDATE shops SET {', '.join(f'{key}=%s' for key in fields)} WHERE id=%s RETURNING *",
                    [data[key] for key in fields] + [shop_id])
     if "prizes" in data:
         _save_prizes(db, shop_id, data["prizes"])
+    if any(shop[key] != before[key] for key in ON_PASS) or prizes(db, shop_id) != offered:
+        outbox.shop_changed(db, shop_id)
     return shop
 
 
@@ -148,4 +174,5 @@ def set_logo(db, shop_id: int, raw: bytes | None) -> str:
     image = clean_logo(raw) if raw else None
     tag = hashlib.sha256(image).hexdigest()[:16] if image else ""
     db.execute("UPDATE shops SET logo=%s, logo_tag=%s WHERE id=%s", (image, tag, shop_id))
+    outbox.shop_changed(db, shop_id)
     return tag

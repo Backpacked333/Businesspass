@@ -5,7 +5,6 @@ from pathlib import Path
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 ROOT = Path(__file__).resolve().parent.parent
-PRODUCT = "Tapt"
 
 
 def database_url() -> str:
@@ -15,6 +14,11 @@ def database_url() -> str:
     if not dev() and not conninfo_to_dict(url).get("sslmode"):
         url = make_conninfo(url, sslmode="require")  # The default can fall back to plain text.
     return url
+
+
+def product() -> str:
+    """The service's own name, wherever customers and shops see it."""
+    return os.getenv("TAPT_NAME", "").strip() or "Tapt"
 
 
 def dev() -> bool:

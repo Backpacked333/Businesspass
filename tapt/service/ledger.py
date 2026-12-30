@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 from psycopg.errors import UniqueViolation
 
+from . import outbox
 from .db import Refused, one, rows
 
 CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -133,6 +134,7 @@ def _record(db, actor, member, action, key, receipt=None, override=False, undoes
     db.execute("UPDATE members SET stamps=%s, rewards=%s, visits=%s, points=%s WHERE id=%s",
                (event["stamps_after"], event["rewards_after"], event["visits_after"], event["points_after"],
                 member["id"]))
+    outbox.member_changed(db, member["id"])
     return event
 
 
@@ -258,5 +260,6 @@ def replace(db, actor: Actor, member_id: int, key: str) -> dict:
     while one(db, "SELECT 1 FROM members WHERE shop_id=%s AND code=%s", (actor.shop_id, code)):
         code = new_code()
     db.execute("UPDATE members SET code=%s WHERE id=%s", (code, member["id"]))
+    outbox.cancel(db, member["id"])  # Whoever has the old phone must not be handed the new code.
     event = _record(db, actor, member, "replace", key)
     return _result(shop, {**member, "code": code}, event)

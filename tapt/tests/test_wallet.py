@@ -1,150 +1,638 @@
-"""Local fixtures only. Tests neither require nor contact a real issuer."""
+"""Wallet cards from joining to the phone, against stand-in Apple and Google services."""
+import base64
 import datetime as dt
-import hashlib
 import io
 import json
-import os
-from pathlib import Path
-import secrets
-import shutil
-import subprocess
-import tempfile
-import unittest
+import threading
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
-from zipfile import ZipFile
 
-from service import wallet
-from service.wallet import NameOID, hashes, jwt, pkcs12, pkcs7, rsa, serialization, x509, Image
+import jwt
+from PIL import Image
 
-CARD = dict(slug="juniper", name="Juniper Coffee", member="P2C3ABCDEF64",
-            stamps=3, goal=8, rewards=1, reward="Free coffee", visits=11, color="#153821")
+from service import art, courier, db, issuers, ledger, outbox, shops, wallet
+from tests.base import Case
+from tests.stand_ins import DAY, Authority, Phone, World
 
-
-class TestNoCredentials(unittest.TestCase):
-    @patch.dict(os.environ, {}, clear=True)
-    def test_disabled(self):
-        self.assertEqual(wallet.available("juniper"), {"apple": False, "google": False})
-        for fn in (wallet.issue_apple, wallet.issue_google):
-            with self.assertRaises(wallet.WalletError):
-                fn(CARD)
+APPLE, GOOGLE = "/api/shops/juniper/wallet/apple", "/api/shops/juniper/wallet/google"
+CONTACT = {"address": "1 Main St, Leonia, NJ", "phone": "(201) 555-0123"}
 
 
-class TestSigning(unittest.TestCase):
+class WalletCase(Case):
     @classmethod
     def setUpClass(cls):
-        temp = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(temp.cleanup)
-        cls.root = Path(temp.name)
-        cls.key = rsa.generate_private_key(65537, 2048)
-        ca_key = rsa.generate_private_key(65537, 2048)
-        ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Offline test CA")])
-        cls.pass_id = "pass.test.juniper"
-        subject = x509.Name([x509.NameAttribute(NameOID.USER_ID, cls.pass_id),
-                             x509.NameAttribute(NameOID.ORGANIZATIONAL_UNIT_NAME, "TESTTEAM00")])
-        now = dt.datetime.now(dt.timezone.utc)
-
-        def cert(name, key, ca):
-            return (x509.CertificateBuilder().subject_name(name).issuer_name(ca_name)
-                    .public_key(key.public_key()).serial_number(x509.random_serial_number())
-                    .not_valid_before(now - dt.timedelta(minutes=1))
-                    .not_valid_after(now + dt.timedelta(days=1))
-                    .add_extension(x509.BasicConstraints(ca=ca, path_length=None), True)
-                    .sign(ca_key, hashes.SHA256()))
-
-        cls.ca = cert(ca_name, ca_key, True)
-        cls.leaf = cert(subject, cls.key, False)
-        pwd = secrets.token_hex(16).encode()
-        (cls.root / "pw").write_bytes(pwd + b"\n")
-        (cls.root / "ca.cer").write_bytes(cls.ca.public_bytes(serialization.Encoding.DER))
-        (cls.root / "sign.p12").write_bytes(pkcs12.serialize_key_and_certificates(
-            b"pilot", cls.key, cls.leaf, [], serialization.BestAvailableEncryption(pwd)))
-        cls.email = "pilot@example.iam.gserviceaccount.com"
-        (cls.root / "test.json").write_text(json.dumps({
-            "type": "service_account", "client_email": cls.email,
-            "private_key": cls.key.private_bytes(serialization.Encoding.PEM,
-                                                serialization.PrivateFormat.PKCS8,
-                                                serialization.NoEncryption()).decode()
-        }))
-        cls.env = {
-            "TAPT_JUNIPER_APPLE_P12": str(cls.root / "sign.p12"),
-            "TAPT_JUNIPER_APPLE_PASSWORD_FILE": str(cls.root / "pw"),
-            "TAPT_JUNIPER_APPLE_WWDR": str(cls.root / "ca.cer"),
-            "TAPT_JUNIPER_APPLE_PASS_ID": cls.pass_id,
-            "TAPT_JUNIPER_GOOGLE_SERVICE_ACCOUNT": str(cls.root / "test.json"),
-            "TAPT_JUNIPER_GOOGLE_CLASS_ID": "1234556677.juniper",
-        }
+        super().setUpClass()
+        cls.world = World().start()
+        cls.addClassCleanup(cls.world.stop)
 
     def setUp(self):
-        overrides = patch.dict(os.environ, self.env, clear=True)
-        overrides.start()
-        self.addCleanup(overrides.stop)
+        super().setUp()
+        self.world.reset()
 
-    def test_isolation(self):
-        self.assertEqual(wallet.available("juniper"), dict(apple=True, google=True))
-        self.assertEqual(wallet.available("forma"), dict(apple=False, google=False))
-        for fn in (wallet.issue_apple, wallet.issue_google):
-            with self.assertRaises(wallet.WalletError):
-                fn(dict(CARD, slug="forma"))
-            with self.assertRaises(wallet.WalletError):
-                fn(dict(CARD, member="invalid member"))
+    def ready(self, slug="juniper", apple=True, google=False, **data):
+        """A shop with Wallet on, a connection, a counter and a customer who has joined."""
+        self.boss = self.operator()
+        if apple:
+            self.world.connect_apple(self.boss)
+        if google:
+            self.world.connect_google(self.boss)
+        shop = self.shop(slug, **{**CONTACT, **data})
+        self.boss.post(f"/api/admin/shops/{slug}/wallet", {"on": True})
+        self.till, self.web = self.counter(shop), self.client()
+        self.held = self.web.post(f"/api/shops/{slug}/join", {"name": "Ana Diaz", "email": "ana@example.com"})["card"]["code"]
+        return shop
 
-    def test_incorrect_configuration(self):
-        os.environ["TAPT_JUNIPER_APPLE_PASS_ID"] = "pass.test.forma"
-        os.environ["TAPT_JUNIPER_GOOGLE_CLASS_ID"] = "bad"
-        self.assertFalse(any(wallet.available("juniper").values()))
-        for fn in (wallet.issue_apple, wallet.issue_google):
-            with self.assertRaises(wallet.WalletError):
-                fn(CARD)
+    def phone(self, web=None, token="ab" * 32, path=APPLE, device="d1e2v3"):
+        phone = Phone(web or self.web, self.world.authority, token, device).add(path)
+        self.assertEqual(phone.register(), 201)
+        return phone
+
+    def send(self):
+        """What the counter page does after each action."""
+        return self.till.post("/api/counter/send", {})["sent"]
+
+    def passes(self):
+        return self.sql("SELECT * FROM wallet_passes ORDER BY id")
+
+    def later(self, seconds):
+        self.sql("UPDATE wallet_passes SET due_at = due_at - make_interval(secs => %s)", (seconds,))
+
+
+class Connecting(WalletCase):
+    def test_apple_from_request_to_ready(self):
+        boss = self.operator()
+        self.assertEqual(boss.get("/api/home")["wallet"]["shared"]["apple"]["state"], "none")
+        first = boss.post("/api/admin/wallet/apple/request", {})
+        self.assertEqual(first["name"], "wallet.certSigningRequest")
+        # Losing the file is harmless: the next one is for the same key.
+        made = self.world.authority.pass_certificate(boss.post("/api/admin/wallet/apple/request", {})["file"])
+        self.assertEqual(boss.get("/api/home")["wallet"]["shared"]["apple"]["state"], "waiting")
+        done = boss.post("/api/admin/wallet/apple/certificate", {"file": base64.b64encode(made).decode()})
+        self.assertEqual((done["state"], done["identifier"], done["renew"]), ("ready", "pass.com.example.cards", False))
+        stored, = self.sql("SELECT * FROM wallet_issuers")
+        self.assertNotIn("PRIVATE KEY", str(stored))
+        self.assertNotIn("PRIVATE", json.dumps(boss.get("/api/home")))
+
+    def test_unusable_certificates(self):
+        boss = self.operator()
+        request = boss.post("/api/admin/wallet/apple/request", {})["file"]
+        make = self.world.authority.pass_certificate
+
+        def refused(raw, code, status=422):
+            answer = boss.post("/api/admin/wallet/apple/certificate", {"file": base64.b64encode(raw).decode()}, status)
+            self.assertEqual(answer["code"], code)
+
+        refused(b"not a certificate", "bad_certificate")
+        refused(b"", "bad_certificate")
+        refused(make(request, identifier="com.example.app"), "bad_certificate")
+        refused(make(request, team="lower"), "bad_certificate")
+        refused(make(request, life=-DAY), "bad_certificate")
+        refused(Authority().pass_certificate(request), "bad_certificate")
+        other = boss.post("/api/admin/wallet/apple/request", {"shop": self.shop()["slug"]})["file"]
+        refused(make(other), "wrong_request", 409)
+        boss.post("/api/admin/wallet/apple/certificate", {"file": "%%%"}, 422)
+        self.assertEqual(boss.get("/api/home")["wallet"]["shared"]["apple"]["state"], "waiting")
+
+    def test_real_apple_authorities_are_included(self):
+        with patch.object(issuers, "authorities", self.world.patches[0].temp_original):
+            names = [c.subject.rfc4514_string() for c in issuers.authorities()]
+        self.assertGreaterEqual(len(names), 3)
+        self.assertTrue(all("Apple Worldwide Developer Relations" in name for name in names))
+
+    def test_renewing(self):
+        self.ready()
+        phone = self.phone()
+        self.sql("UPDATE wallet_issuers SET expires_at = now() + interval '9 days'")
+        home = self.boss.get("/api/home")["wallet"]
+        self.assertTrue(home["shared"]["apple"]["renew"])
+        self.assertEqual(len(home["attention"]), 1)
+        self.sql("UPDATE wallet_issuers SET expires_at = now() - interval '1 day'")
+        self.assertEqual(self.boss.get("/api/home")["wallet"]["shared"]["apple"]["state"], "expired")
+        self.assertFalse(self.web.get("/api/shops/juniper")["wallet"]["apple"])
+        self.till.stamp(self.held)
+        self.assertEqual(self.send(), 0)
+        waiting, = self.passes()
+        self.assertEqual((waiting["attempts"], waiting["due_at"] is None), (0, False))  # Kept, and no tries wasted.
+        request = self.boss.post("/api/admin/wallet/apple/request", {})["file"]
+        wrong = self.world.authority.pass_certificate(request, identifier="pass.com.example.other")
+        self.assertEqual(self.boss.post("/api/admin/wallet/apple/certificate", {"file": base64.b64encode(wrong).decode()},
+                                        409)["code"], "identity_locked")
+        self.world.connect_apple(self.boss)
+        self.assertEqual(self.send(), 1)
+        self.assertTrue(phone.pushed())
+        self.assertEqual(phone.says("balance"), "1/8")
+
+    def test_new_secret_can_reconnect(self):
+        self.ready()
+        phone = self.phone()
+        with patch.dict("os.environ", {"TAPT_SECRET": "a different secret, long enough to be used"}):
+            self.boss.post("/api/logout")
+            self.sql("TRUNCATE accounts CASCADE")
+            self.world.connect_apple(self.operator())
+            phone.modified = None
+            self.assertTrue(phone.fetch())  # The pass's own token didn't depend on the old secret.
 
     def test_google(self):
-        url = wallet.issue_google(CARD)
-        self.assertTrue(url.startswith("https://pay.google.com/gp/v/save/"))
-        token = url.split("/")[-1]
-        self.assertLess(len(token), 1800)
-        claims = jwt.decode(token, self.key.public_key(), algorithms=["RS256"],
-                            audience="google", issuer=self.email)
-        self.assertEqual(claims["typ"], "savetowallet")
-        obj, = claims["payload"]["loyaltyObjects"]
-        self.assertEqual(obj["id"], "1234556677.tapt_juniper_" + CARD["member"])
-        self.assertEqual(obj["classId"], "1234556677.juniper")
-        self.assertEqual(obj["barcode"]["value"], CARD["member"])
-        self.assertEqual(obj["loyaltyPoints"]["balance"]["string"], "3/8")
-
-    def test_apple(self):
-        with ZipFile(io.BytesIO(wallet.issue_apple(CARD))) as bundle:
-            manifest = json.loads(bundle.read("manifest.json"))
-            self.assertEqual(set(bundle.namelist()), set(manifest) | {"signature", "manifest.json"})
-            for name, digest in manifest.items():
-                self.assertEqual(hashlib.sha1(bundle.read(name)).hexdigest(), digest)
-            for name, px in (("icon.png", 29), ("icon@2x.png", 58), ("icon@3x.png", 87)):
-                with Image.open(io.BytesIO(bundle.read(name))) as icon:
-                    self.assertEqual(icon.size, (px, px))
-            data = json.loads(bundle.read("pass.json"))
-            self.assertNotIn("locations", data)
-            self.assertEqual(data["passTypeIdentifier"], self.pass_id)
-            self.assertEqual(data["teamIdentifier"], "TESTTEAM00")
-            self.assertEqual(data["barcodes"][0]["message"], CARD["member"])
-            self.assertEqual(data["serialNumber"], "juniper-" + CARD["member"])
-            self.assertCountEqual(pkcs7.load_der_pkcs7_certificates(bundle.read("signature")),
-                                  [self.ca, self.leaf])
-
-    def test_optional_location(self):
-        os.environ["TAPT_JUNIPER_APPLE_LOCATION"] = "40.81,-73.96"
-        with ZipFile(io.BytesIO(wallet.issue_apple(CARD))) as bundle:
-            self.assertEqual(json.loads(bundle.read("pass.json"))["locations"][0]["longitude"], -73.96)
-        os.environ["TAPT_JUNIPER_APPLE_LOCATION"] = "91,180"
-        self.assertFalse(wallet.available("juniper")["apple"])
-
-    @unittest.skipUnless(shutil.which("openssl"), "Install OpenSSL to verify detached signature")
-    def test_cms_signature_against_fixture_ca(self):
-        with ZipFile(io.BytesIO(wallet.issue_apple(CARD))) as bundle:
-            for name in ("signature", "manifest.json"):
-                (self.root / name).write_bytes(bundle.read(name))
-        (self.root / "ca.pem").write_bytes(self.ca.public_bytes(serialization.Encoding.PEM))
-        subprocess.run([shutil.which("openssl"), "cms", "-verify", "-binary", "-inform", "DER",
-                        "-in", "signature", "-content", "manifest.json", "-CAfile", "ca.pem",
-                        "-purpose", "any"], cwd=self.root, check=True, capture_output=True)
+        boss = self.operator()
+        self.assertEqual(self.world.connect_google(boss)["state"], "ready")
+        google = self.world.google
+        body = {"issuer": google.issuer, "file": google.file}
+        for change in ({"file": "{}"}, {"file": "no"}, {"file": "[]"}, {"issuer": "9999999"},
+                       {"file": json.dumps({**json.loads(google.file), "private_key": "x"})}):
+            boss.post("/api/admin/wallet/google", {**body, **change}, 422)
+        google.fail["token"] = 400
+        self.assertEqual(self.world.connect_google(boss, status=422)["code"], "bad_account")
+        self.assertNotIn("PRIVATE KEY", str(self.sql("SELECT * FROM wallet_issuers")))
 
 
-if __name__ == "__main__":
-    unittest.main()
+class Offering(WalletCase):
+    def offered(self):
+        return {name: on for name, on in self.web.get("/api/shops/juniper")["wallet"].items() if name != "badges"}
+
+    def test_buttons_need_everything_in_place(self):
+        shop = self.ready(google=True)
+        self.assertEqual(self.offered(), {"apple": True, "google": True})
+        for undo, change in (("wallet=true", "wallet=false"), ("status='active'", "status='paused'"),
+                             ("address='1 Main St'", "address=''"), ("phone='2015550123'", "phone=''")):
+            self.sql(f"UPDATE shops SET {change}")
+            self.assertEqual(self.offered(), {"apple": False, "google": False}, change)
+            for path in (APPLE, GOOGLE):
+                self.assertEqual(self.web.get(path, 303).headers["location"], "/s/juniper?wallet=sorry")
+            self.sql(f"UPDATE shops SET {undo}")
+        self.assertEqual(self.passes(), [])
+        self.assertEqual(self.client().get(APPLE, 303).headers["location"], "/s/juniper?wallet=sorry")
+        self.assertEqual(self.offered(), {"apple": True, "google": True})
+
+    def test_own_connection_comes_first(self):
+        self.ready()
+        before = self.phone()
+        self.world.connect_apple(self.boss, "juniper", identifier="pass.com.juniper.card")
+        # A saved card keeps the identity it was made with. A new one uses the shop's own.
+        self.assertEqual(Phone(self.web, self.world.authority, "cd" * 32).add(APPLE).data["passTypeIdentifier"],
+                         before.data["passTypeIdentifier"])
+        bo = self.client()
+        bo.post("/api/shops/juniper/join")
+        self.assertEqual(self.phone(bo, "ef" * 32, device="bo").data["passTypeIdentifier"], "pass.com.juniper.card")
+        self.till.stamp(self.held)
+        self.assertEqual(self.send(), 1)
+        self.assertEqual(self.world.apns.pushes[-1]["apns-topic"], "pass.com.example.cards")
+
+    def test_shop_details(self):
+        self.ready()
+        path = "/api/manage/juniper/settings"
+        saved = self.boss.post(path, {"location": "(40.8126, -73.9626)", "contact_email": "Hi@Juniper.example"})["shop"]
+        self.assertEqual((saved["location"], saved["contact_email"]), ("40.8126, -73.9626", "hi@juniper.example"))
+        for bad in ({"location": "Main St"}, {"location": "91, 0"}, {"location": "0, 0"}, {"phone": "call us"},
+                    {"contact_email": "nope"}, {"address": "x" * 201}):
+            self.boss.post(path, bad, 422)
+        self.assertEqual(self.boss.post(path, {"location": ""})["shop"]["location"], "")
+        self.assertNotIn("contact_email", self.web.get("/api/shops/juniper")["shop"])
+
+
+class ApplePass(WalletCase):
+    def test_punch_card(self):
+        self.ready(location="40.8126, -73.9626", menu_url="https://example.com/?a=1&b=2")
+        self.till.stamp(self.held)
+        phone = self.phone()
+        data, card = phone.data, phone.data["storeCard"]
+        self.assertEqual(data["barcodes"][0]["message"], self.held)
+        self.assertEqual(data["webServiceURL"], "http://testserver/wallet/apple")
+        self.assertEqual((data["organizationName"], data["backgroundColor"]), ("Juniper", "rgb(21, 56, 33)"))
+        self.assertEqual(card["headerFields"], [{"key": "balance", "label": "STAMPS", "value": "1/8"}])
+        self.assertEqual((card["secondaryFields"][0]["label"], phone.says()), ("FREE COFFEE", "7 stamps to go"))
+        self.assertEqual(data["locations"][0]["longitude"], -73.9626)
+        self.assertTrue(data["sharingProhibited"])
+        self.assertIn(f"/s/juniper#{self.held}", phone.says("web"))
+        self.assertIn("a=1&amp;b=2", phone.files["pass.json"].decode())
+        for private in ("Ana", "Diaz", "ana@example.com"):
+            self.assertNotIn(private, phone.files["pass.json"].decode())
+        self.assertNotIn(self.held, data["serialNumber"].upper())
+        for name, size in (("icon@3x.png", (87, 87)), ("strip.png", (375, 144)), ("strip@2x.png", (750, 288)), ("strip@3x.png", (1125, 432))):
+            self.assertEqual(Image.open(io.BytesIO(phone.files[name])).size, size)
+        self.assertNotIn("logo.png", phone.files)
+        with db.tx() as conn:
+            shops.set_logo(conn, 1, (shops.__file__ and (art.ROOT / "tools" / "juniper.png").read_bytes()))
+        phone.fetch()
+        self.assertLessEqual(Image.open(io.BytesIO(phone.files["logo@2x.png"])).height, 100)
+
+    def test_reward_ready(self):
+        self.ready(goal=2, wait_minutes=0)
+        phone = self.phone()
+        for stamps, line in ((1, "1 stamp to go"), (2, "Free coffee ready"), (3, "Free coffee ready"), (4, "2 rewards ready")):
+            self.till.stamp(self.held)
+            self.send()
+            self.assertTrue(phone.pushed())
+            self.assertEqual(phone.says(), line)
+        self.till.redeem(self.held)
+        self.till.redeem(self.held)
+        phone.pushed()
+        self.assertEqual((phone.says(), phone.says("balance")), ("2 stamps to go", "0/2"))
+
+    def test_points_card(self):
+        self.ready(kind="points", prizes=[{"name": "Free coffee", "cost": 50}, {"name": "Free lunch", "cost": 1200}])
+        phone = self.phone()
+        self.assertEqual((phone.says("balance"), phone.says()), ("0", "50 points to go"))
+        for amount, balance, line in (("49.99", "49", "1 point to go"), ("1", "50", "Free coffee ready"),
+                                      ("1,200".replace(",", ""), "1,250", "Free lunch ready")):
+            self.till.stamp(self.held, amount=amount)
+            phone.fetch()
+            self.assertEqual((phone.says("balance"), phone.says()), (balance, line))
+        self.assertIn("Free lunch: 1,200 points", phone.says("how"))
+
+    def test_awkward_names(self):
+        self.ready(name="Ω <b>\"Café\" & 100% %@", reward="50% off %@")
+        phone = self.phone()
+        self.till.stamp(self.held)
+        phone.fetch()
+        self.assertEqual(phone.data["organizationName"], "Ω <b>\"Café\" & 100% %@")
+        field, = phone.data["storeCard"]["secondaryFields"]
+        self.assertEqual((field["changeMessage"], field["value"]), ("%@", "7 stamps to go"))
+
+    def test_pictures_are_bounded(self):
+        shop = self.ready(google=True)
+        with db.tx() as conn:
+            shop = shops.by_slug(conn, "juniper")
+            tag = art.tag(shop, [])
+        web = self.client()
+        kept = web.get(f"/wallet/art/juniper/{tag}/8-0.png")
+        self.assertIn("immutable", kept.headers["cache-control"])
+        self.assertEqual(Image.open(io.BytesIO(kept.content)).size, art.HERO)
+        self.assertNotIn("immutable", web.get("/wallet/art/juniper/old/0-0.png").headers["cache-control"])
+        for bad in ("9-0", "-1-0", "0-1"):
+            web.get(f"/wallet/art/juniper/{tag}/{bad}.png", 404)
+        self.assertEqual(Image.open(io.BytesIO(web.get(f"/wallet/logo/juniper/{tag}.png").content)).size, (660, 660))
+        for kind, goals in (("punch", range(2, 21)), ("points", (1, 10))):
+            for n in goals:
+                sample = {**shop, "kind": kind, "goal": n}
+                prizes = [{"cost": 5 * (i + 1)} for i in range(n)]
+                for card in ({"stamps": n, "points": 0}, {"stamps": 0, "points": 10**6}):
+                    art.strip(art.look(sample, prizes), *art.progress(sample, prizes, card), scale=.1)
+
+
+class Updating(WalletCase):
+    def test_a_stamp_reaches_the_phone(self):
+        self.ready()
+        phone = self.phone()
+        self.assertFalse(self.till.get("/api/counter").get("send"))
+        self.assertTrue(self.till.stamp(self.held)["send"])
+        self.assertEqual(self.send(), 1)
+        push, = self.world.apns.pushes
+        self.assertEqual((push["token"], json.loads(push["body"])), (phone.push_token, {}))
+        self.assertEqual((push["apns-topic"], push["apns-push-type"], push["apns-priority"]),
+                         ("pass.com.example.cards", "background", "5"))
+        self.assertTrue(phone.pushed())
+        self.assertEqual(phone.says(), "7 stamps to go")
+        self.assertEqual(phone.data["storeCard"]["secondaryFields"][0]["changeMessage"], "%@")
+        self.assertEqual(self.send(), 0)
+        self.assertFalse(phone.fetch())  # Nothing new, so nothing is downloaded.
+        self.assertEqual(self.boss.get("/api/manage/juniper")["wallet"]["saved"], 1)
+
+    def test_two_changes_in_one_second_are_both_seen(self):
+        self.ready()
+        phone = self.phone()
+        for count in range(1, 6):
+            self.till.stamp(self.held)
+            self.assertTrue(phone.pushed())
+            self.assertEqual(phone.says("balance"), f"{count}/8")
+        self.assertEqual(self.send(), 1)  # Five changes, one push.
+        self.assertEqual(len(self.world.apns.pushes), 1)
+
+    def test_a_stamp_between_download_and_registration(self):
+        self.ready()
+        phone = Phone(self.web, self.world.authority, "ab" * 32).add(APPLE)
+        self.till.stamp(self.held)
+        self.send()  # Nobody is registered yet.
+        self.assertEqual(self.world.apns.pushes, [])
+        self.assertEqual(phone.register(), 201)
+        self.assertEqual(self.send(), 1)
+        self.assertTrue(phone.pushed())
+        self.assertEqual(phone.says("balance"), "1/8")
+
+    def test_undo_and_shop_changes(self):
+        shop = self.ready()
+        phone = self.phone()
+        event = self.till.stamp(self.held)["event_id"]
+        self.till.undo(event)
+        phone.pushed()
+        self.assertEqual(phone.says("balance"), "0/8")
+        self.send()
+        settings = {"color": "#39234e", "reward": "Free tea", "location": "40.1, -73.2"}
+        self.boss.post("/api/manage/juniper/settings", settings)
+        self.assertEqual(self.boss.post("/api/manage/juniper/send", {})["sent"], 1)
+        phone.pushed()
+        self.assertEqual((phone.data["backgroundColor"], phone.data["storeCard"]["secondaryFields"][0]["label"]),
+                         ("rgb(57, 35, 78)", "FREE TEA"))
+        # A change to the whole shop never buzzes anyone's phone.
+        self.assertNotIn("changeMessage", phone.data["storeCard"]["secondaryFields"][0])
+        self.boss.post("/api/manage/juniper/settings", {**settings, "wait_minutes": 5})
+        self.assertEqual(self.boss.post("/api/manage/juniper/send", {})["sent"], 0)
+        self.boss.post("/api/admin/shops/juniper/status", {"status": "paused"})
+        phone.pushed()
+        self.assertEqual(phone.says(), "Paused right now")
+
+    def test_replaced_card(self):
+        self.ready()
+        phone = self.phone()
+        self.till.stamp(self.held)
+        phone.pushed()
+        member = self.sql("SELECT id FROM members")[0]["id"]
+        new = self.till.post("/api/counter/replace", {"member_id": member, "key": uuid.uuid4().hex})
+        self.assertTrue(new["send"])
+        self.assertEqual(self.send(), 1)
+        self.assertTrue(phone.pushed())
+        self.assertTrue(phone.data["voided"])
+        self.assertNotIn("barcodes", phone.data)
+        whole = phone.files["pass.json"].decode()
+        self.assertNotIn(new["card"]["code"], whole)
+        self.assertNotIn(self.held, whole)
+        # The finder's browser can't make another one, and later stamps don't reach the old pass.
+        self.assertEqual(self.web.get(APPLE, 303).headers["location"], "/s/juniper?wallet=sorry")
+        fresh = self.client()
+        fresh.post("/api/shops/juniper/open", {"code": new["card"]["code"]})
+        other = self.phone(fresh, "cd" * 32, device="new")
+        self.assertNotEqual(other.data["serialNumber"], phone.data["serialNumber"])
+        self.assertEqual((other.says("balance"), other.data["barcodes"][0]["message"]), ("1/8", new["card"]["code"]))
+        self.till.stamp(new["card"]["code"])
+        self.send()
+        self.assertEqual(self.world.apns.pushes[-1]["token"], "cd" * 32)
+        self.assertFalse(phone.fetch())
+        self.assertEqual(self.boss.get("/api/manage/juniper")["wallet"]["saved"], 1)
+
+    def test_phones_come_and_go(self):
+        self.ready()
+        phone = self.phone()
+        self.assertEqual(phone.register(), 200)
+        phone.push_token = "cd" * 32  # Apple gave the phone a new address.
+        self.assertEqual(phone.register(), 200)
+        watch = self.phone(token="ef" * 32, device="watch")
+        self.assertEqual(watch.data["serialNumber"], phone.data["serialNumber"])
+        self.world.apns.answers["ef" * 32] = (410, "Unregistered")
+        self.till.stamp(self.held)
+        self.assertEqual(self.send(), 1)
+        self.assertEqual({push["token"] for push in self.world.apns.pushes}, {"cd" * 32, "ef" * 32})
+        self.assertEqual([row["device"] for row in self.sql("SELECT device FROM wallet_devices")], ["d1e2v3"])
+        self.assertEqual(phone.unregister(), 200)
+        self.assertEqual(self.boss.get("/api/manage/juniper")["wallet"]["saved"], 0)
+        for n in range(25):
+            self.phone(token=f"{n:064x}", device=f"many-{n}")
+        self.assertEqual(self.sql("SELECT count(*) AS n FROM wallet_devices")[0]["n"], 20)
+
+    def test_strangers_learn_nothing(self):
+        self.ready()
+        phone = self.phone()
+        self.assertEqual(phone.register(Authorization="ApplePass wrong"), 401)
+        self.assertEqual(phone.register(Authorization="ApplePass é".encode()), 401)
+        web, base = self.client(), phone.base
+        serial, kind = phone.data["serialNumber"], phone.data["passTypeIdentifier"]
+        for path in (f"{base}/passes/{kind}/{serial}", f"{base}/passes/{kind}/{'0' * 32}"):
+            self.assertEqual(web.get(path, 401)["code"], "unauthorized")
+        answer = web.http.get(f"{base}/passes/pass.other/{serial}", headers=phone.headers)
+        self.assertEqual(answer.status_code, 401)
+        web.get(f"{base}/devices/someone/registrations/{kind}", 204)
+        for tag in ("abc", "-1", "9" * 17, "9" * 40):
+            self.assertIn(web.http.get(phone.place, params={"passesUpdatedSince": tag}).status_code, (200, 204))
+        for body in ({"pushToken": "../../x"}, {"pushToken": ""}, {}):
+            self.assertIn(web.http.post(f"{phone.place}/{serial}", json=body, headers=phone.headers).status_code, (400, 422))
+        with self.assertLogs("tapt.wallet", "WARNING") as seen:
+            self.assertEqual(web.http.post(f"{base}/log", json={"logs": ["bad\nthing" * 200] * 12}).status_code, 200)
+        self.assertEqual(len(seen.output), 5)
+        self.assertNotIn("\n", seen.output[0])
+        self.assertLess(len(seen.output[0]), 400)
+
+    def test_schedule_needs_its_secret(self):
+        self.ready()
+        self.phone()
+        self.till.stamp(self.held)
+        path, secret = "/api/cron/wallet", "s" * 32
+        get = lambda value: self.client().http.get(path, headers={"Authorization": value})
+        self.assertEqual(get("Bearer ").status_code, 401)
+        with patch.dict("os.environ", {"CRON_SECRET": secret}):
+            self.assertEqual(get("Bearer wrong").status_code, 401)
+            self.assertEqual(get(f"Bearer {secret}").json(), {"sent": 1})
+        self.assertEqual(len(self.world.apns.pushes), 1)
+
+
+class Failing(WalletCase):
+    def test_the_counter_never_touches_the_network(self):
+        self.ready(google=True)
+        self.phone()
+        self.web.get(GOOGLE, 303)
+        with patch("httpx.AsyncClient", side_effect=AssertionError("the counter went to the network")):
+            event = self.till.stamp(self.held)["event_id"]
+            self.till.undo(event)
+            self.boss.post("/api/manage/juniper/settings", {"color": "#112233"})
+        self.assertEqual(self.send(), 2)
+
+    def test_retries_slow_down_then_stop(self):
+        self.ready()
+        phone = self.phone()
+        self.world.apns.answers[phone.push_token] = (503, "ServiceUnavailable")
+        self.till.stamp(self.held)
+        with self.assertLogs("tapt.wallet", "WARNING"):
+            waits = []
+            for _ in range(courier.TRIES):
+                self.assertEqual(self.send(), 0)
+                row = self.sql("SELECT attempts, extract(epoch FROM due_at - now())::int AS wait FROM wallet_passes")[0]
+                waits.append(row["wait"])
+                self.later(10**6)
+        self.assertEqual([round(w / 10) * 10 for w in waits[:4]], [30, 60, 120, 240])
+        self.assertIsNone(waits[-1])
+        self.world.apns.answers.clear()
+        self.assertEqual(self.send(), 0)
+        self.till.stamp(self.held)  # The next visit starts afresh, with the newest balance.
+        self.assertEqual(self.send(), 1)
+        phone.pushed()
+        self.assertEqual(phone.says("balance"), "2/8")
+
+    def test_refused_certificate_is_shown_to_the_operator(self):
+        self.ready()
+        phone = self.phone()
+        self.world.apns.answers[phone.push_token] = (403, "BadCertificate")
+        self.till.stamp(self.held)
+        with self.assertLogs("tapt.wallet", "WARNING"):
+            self.send()
+        self.assertIn("BadCertificate", self.boss.get("/api/home")["wallet"]["attention"][0]["problem"])
+        self.world.apns.answers.clear()
+        self.later(60)
+        self.assertEqual(self.send(), 1)
+        self.assertEqual(self.boss.get("/api/home")["wallet"]["attention"], [])
+
+    def test_apple_unreachable(self):
+        self.ready(google=True)
+        self.phone()
+        self.web.get(GOOGLE, 303)
+        self.till.stamp(self.held)
+        with patch.object(courier, "APNS", "https://127.0.0.1:1"), self.assertLogs("tapt.wallet", "WARNING"):
+            self.assertEqual(self.send(), 1)  # Google's card still updates.
+
+    def test_change_during_a_send_stays_due(self):
+        self.ready()
+        phone = self.phone()
+        self.world.apns.hook = lambda token: (setattr(self.world.apns, "hook", None), self.till.stamp(self.held))
+        self.till.stamp(self.held)
+        with db.tx() as conn:
+            claimed = courier._claim(conn)
+        self.assertEqual(self.send(), 0)  # Someone else holds it.
+        self.till.stamp(self.held)
+        with db.tx() as conn:
+            courier._finish(conn, claimed[0], {})
+        self.assertTrue(self.passes()[0]["due_at"])
+        self.assertEqual(self.send(), 2)  # The hook stamps once more during this send, so it goes twice.
+        self.assertEqual(len(self.world.apns.pushes), 2)
+        self.assertIsNone(self.passes()[0]["due_at"])
+        phone.pushed()
+        self.assertEqual(phone.says("balance"), "3/8")
+
+    def test_a_slow_old_send_cannot_have_the_last_word(self):
+        self.ready(apple=False, google=True)
+        self.web.get(GOOGLE, 303)
+        for results in ([{}, {}], [courier.Trouble("timed out"), {}], [{}, courier.Trouble("timed out")]):
+            for old_first in (True, False):
+                claims = []
+                for _ in range(2):  # The second sender starts with a newer balance while the first is still busy.
+                    self.till.stamp(self.held)
+                    with db.tx() as conn:
+                        claims += courier._claim(conn)
+                pairs = list(zip(claims, results))
+                with patch.object(courier.log, "warning"):
+                    for entry, result in pairs if old_first else reversed(pairs):
+                        with db.tx() as conn:
+                            courier._finish(conn, entry, result)
+                row, = self.sql("SELECT due_at <= now() AS due FROM wallet_passes")
+                self.assertTrue(row["due"], (results, old_first))
+                self.assertEqual(self.send(), 1)
+                self.assertIsNone(self.passes()[0]["due_at"])
+        self.assertEqual(self.card_balance(), "4/8")
+
+    def card_balance(self):
+        found, = self.world.google.objects.values()
+        return found["loyaltyPoints"]["balance"]["string"]
+
+    def test_sender_that_dies(self):
+        self.ready()
+        self.phone()
+        self.till.stamp(self.held)
+        with db.tx() as conn:
+            self.assertEqual(len(courier._claim(conn)), 1)
+        self.assertEqual(self.send(), 0)
+        self.later(courier.LEASE + 1)
+        self.assertEqual(self.send(), 1)
+
+    def test_busy_shop(self):
+        """Many cards, several counters, a shop change and three senders at once."""
+        shop = self.ready(google=True)
+        with db.tx() as conn:
+            conn.execute("""INSERT INTO members(shop_id, code) SELECT %s, translate(upper(substr(md5(n::text), 1, 12)), '01', 'ZY')
+                            FROM generate_series(1, 60) n""", (shop["id"],))
+            conn.execute("""INSERT INTO wallet_passes(shop_id, member_id, issuer_id, platform, serial, token)
+                SELECT m.shop_id, m.id, i.id, i.platform, md5(m.code || i.platform), 'token-' || m.id FROM members m, wallet_issuers i""")
+            conn.execute("""INSERT INTO wallet_devices(device, pass_id, push_token)
+                SELECT 'd' || id, id, md5(serial) || md5(token) FROM wallet_passes WHERE platform='apple'""")
+        members = self.sql("SELECT id, code FROM members")
+        actor, errors = ledger.Actor(shop["id"]), []
+
+        def attempt(work):
+            try:
+                work()
+            except Exception as error:
+                errors.append(repr(error))
+
+        def stamp(member):
+            with db.tx() as conn:
+                ledger.stamp(conn, actor, member["code"], uuid.uuid4().hex)
+
+        def recolor(n):
+            with db.tx() as conn:
+                shops.update(conn, shop["id"], {"color": f"#1122{n:02x}"})
+
+        jobs = [lambda m=m: stamp(m) for m in members * 3] + [lambda n=n: recolor(n) for n in range(10, 22)]
+        jobs += [lambda: courier.send_due("http://testserver", 3)] * 3
+        jobs.sort(key=lambda job: hash(id(job)) % 97)
+        with ThreadPoolExecutor(7) as crowd:
+            list(crowd.map(attempt, jobs))
+        self.assertEqual(errors, [])
+        courier.send_due("http://testserver", 20)
+        self.assertEqual(self.sql("SELECT count(*) AS n FROM wallet_passes WHERE due_at IS NOT NULL")[0]["n"], 0)
+        self.assertEqual({row["stamps"] for row in self.sql("SELECT stamps FROM members")}, {3})
+        balances = {o["loyaltyPoints"]["balance"]["string"] for o in self.world.google.objects.values()}
+        self.assertEqual((len(self.world.google.objects), balances), (len(members), {"3/8"}))
+        look, = self.world.google.classes.values()
+        self.assertEqual(look["hexBackgroundColor"], self.sql("SELECT color FROM shops")[0]["color"])
+
+
+class GooglePass(WalletCase):
+    def setUp(self):
+        super().setUp()
+        self.google = self.world.google
+
+    def card(self):
+        found, = self.google.objects.values()
+        return found
+
+    def test_saving_and_updating(self):
+        self.ready(apple=False, google=True)
+        link = self.web.get(GOOGLE, 303).headers["location"]
+        self.assertTrue(link.startswith("https://pay.google.com/gp/v/save/"))
+        self.assertLess(len(link), 1800)
+        claims = jwt.decode(link.rsplit("/", 1)[1], self.google.key.public_key(), algorithms=["RS256"], audience="google")
+        self.assertEqual((claims["iss"], claims["typ"]), (self.google.email, "savetowallet"))
+        self.assertEqual(claims["payload"]["loyaltyObjects"][0]["id"], self.card()["id"])
+        look, = self.google.classes.values()
+        self.assertEqual((look["issuerName"], look["reviewStatus"]), ("Juniper", "UNDER_REVIEW"))
+        for picture in (look["programLogo"], self.card()["heroImage"]):
+            self.client().get(picture["sourceUri"]["uri"].removeprefix("http://testserver"))
+        self.assertEqual(self.card()["barcode"]["value"], self.held)
+        self.assertNotIn("Ana", json.dumps(self.card()))
+        self.assertEqual(self.boss.get("/api/manage/juniper")["wallet"]["saved"], 0)
+
+        self.google.saved.add(self.card()["id"])
+        self.later(700)  # Ten minutes on, we ask whether it was saved.
+        self.assertEqual(self.send(), 1)
+        self.assertEqual(self.boss.get("/api/manage/juniper")["wallet"]["saved"], 1)
+        self.assertEqual(self.google.messages, [])
+
+        self.till.stamp(self.held)
+        self.send()
+        self.assertEqual(self.card()["loyaltyPoints"]["balance"]["string"], "1/8")
+        (_, message), = self.google.messages
+        self.assertEqual((message["body"], message["messageType"]), ("7 stamps to go", "TEXT_AND_NOTIFY"))
+        classes = [call for call in self.google.calls if call[1] == "loyaltyClass" and call[0] != "GET"]
+        self.assertEqual(len(classes), 2)  # Tried, then created, and never sent again unchanged.
+
+        self.boss.post("/api/manage/juniper/settings", {"color": "#39234e", "goal": 5})
+        self.boss.post("/api/manage/juniper/send", {})
+        self.assertEqual(next(iter(self.google.classes.values()))["hexBackgroundColor"], "#39234e")
+        self.assertEqual(self.card()["loyaltyPoints"]["balance"]["string"], "1/5")
+        self.assertEqual(len(self.google.messages), 1)
+
+    def test_alert_limit_never_blocks_the_card(self):
+        self.ready(apple=False, google=True)
+        self.web.get(GOOGLE, 303)
+        for count in range(1, 6):
+            self.till.stamp(self.held)
+            self.assertEqual(self.send(), 1)
+        self.assertEqual(len(self.google.messages), 3)
+        self.assertEqual(self.card()["loyaltyPoints"]["balance"]["string"], "5/8")
+
+    def test_replaced_card(self):
+        self.ready(apple=False, google=True)
+        self.web.get(GOOGLE, 303)
+        self.till.post("/api/counter/replace", {"member_id": 1, "key": uuid.uuid4().hex})
+        self.send()
+        self.assertEqual(self.card()["state"], "EXPIRED")
+        self.assertNotIn("barcode", self.card())
+        self.assertNotIn(self.sql("SELECT code FROM members")[0]["code"], json.dumps(self.card()))
+
+    def test_google_down(self):
+        self.ready(apple=False, google=True)
+        for part, status, problem in (("token", 500, False), ("loyaltyClass", 503, False), ("loyaltyObject", 403, True)):
+            courier._tokens.clear()
+            self.google.fail = {part: status}
+            with self.assertLogs("tapt.wallet", "WARNING"):
+                self.assertEqual(self.web.get(GOOGLE, 303).headers["location"], "/s/juniper?wallet=sorry")
+            self.assertEqual(bool(self.boss.get("/api/home")["wallet"]["attention"]), problem, part)
+        self.google.fail = {}
+        self.assertIn("pay.google.com", self.web.get(GOOGLE, 303).headers["location"])
+        self.assertEqual(len(self.passes()), 1)

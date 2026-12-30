@@ -53,7 +53,7 @@ def unseal(value: str) -> str:
     try:
         return _box().decrypt(value.encode()).decode()
     except InvalidToken:
-        raise RuntimeError("TAPT_SECRET does not match the stored authenticator data.") from None
+        raise RuntimeError("TAPT_SECRET does not match the stored data.") from None
 
 
 def totp(secret: str, step: int) -> str:
@@ -237,9 +237,9 @@ def welcome(db, token: str) -> dict:
         if not link["totp_secret"]:
             db.execute("UPDATE links SET totp_secret=%s WHERE token_hash=%s",
                        (seal(secret), link["token_hash"]))
-        label = quote(f"{config.PRODUCT}:{link['email']}")
+        label = quote(f"{config.product()}:{link['email']}")
         result |= {"secret": secret,
-                   "uri": f"otpauth://totp/{label}?secret={secret}&issuer={quote(config.PRODUCT)}"}
+                   "uri": f"otpauth://totp/{label}?secret={secret}&issuer={quote(config.product())}"}
     return result
 
 

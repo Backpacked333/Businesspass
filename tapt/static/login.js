@@ -1,4 +1,4 @@
-import {api, cardView, field, form, h, primary, show} from './ui.js'
+import {api, cardView, field, form, h, primary, product, show} from './ui.js'
 
 const ready = location.hash === '#ready'
 if (ready) history.replaceState(null, '', '/login')
@@ -31,4 +31,4 @@ show(fan, h('section', {className: 'panel'}, h('h1', {}, 'Sign in'),
       throw problem
     }
   }),
-  h('p', {className: 'fine'}, 'Forgot your password? Ask Tapt for a new sign-in link.')))
+  h('p', {className: 'fine'}, `Forgot your password? Ask ${product} for a new sign-in link.`)))

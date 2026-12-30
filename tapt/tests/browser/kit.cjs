@@ -11,6 +11,7 @@ const {chromium, devices} = require('playwright')
 const root = resolve(__dirname, '../..')
 const PASSWORD = 'correct horse battery'
 const kit = {assert, PASSWORD, phone: {...devices['iPhone 13'], defaultBrowserType: undefined}}
+const SHOTS = process.env.SHOTS  // Set to a folder to save a picture of each screen.
 let server, browsers = [], folder
 
 before(async () => {
@@ -120,6 +121,43 @@ kit.owner = async (who = 'owner', shop = 'Forma Studio') => {
   await page.getByLabel('Password').fill(PASSWORD)
   await kit.press(page, 'Sign in')
   await kit.sees(page, shop)
+  return page
+}
+
+/** Accessibility, blocked resources and narrow screens, for whatever the page shows now. */
+kit.check = async (page, name) => {
+  await page.evaluate(() => Promise.all(document.getAnimations().map(each => each.finished.catch(() => {}))))
+  await page.addScriptTag({path: require.resolve('axe-core/axe.min.js')}).catch(() => {})
+  if (!await page.evaluate(() => 'axe' in window)) await page.evaluate(require('node:fs').readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8'))
+  const found = await page.evaluate(() => window.axe.run(document, {runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']}))
+  const issues = found.violations.map(v => `${v.id}: ${v.nodes.map(n => n.target).join(' | ')}`)
+  const size = page.viewportSize()
+  if (SHOTS) await page.screenshot({path: `${SHOTS}/${name}.png`, fullPage: true})
+  await page.setViewportSize({width: 320, height: 700})
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+  if (wide > 0) issues.push(`${wide}px too wide at 320px`)
+  if (SHOTS) await page.screenshot({path: `${SHOTS}/${name}-320.png`, fullPage: true})
+  await page.setViewportSize(size)
+  page.problems = page.problems.filter(problem => !/axe/.test(problem) && !/addScriptTag|inline script/i.test(problem))
+  assert.deepEqual([...issues, ...page.problems], [], name)
+}
+
+kit.operator = async (welcomed = () => {}) => {
+  const page = await kit.open(`/welcome#${kit.ready.operator}`)
+  await kit.sees(page, 'Set up your sign-in')
+  await welcomed(page)
+  await page.getByText('Can’t scan it?').click()
+  const secret = await page.locator('fieldset code').textContent()
+  await page.getByLabel('New password').fill(kit.PASSWORD)
+  await page.getByLabel('6-digit code').fill(kit.totp(secret))
+  await kit.press(page, 'Save and continue')
+  await page.getByLabel('Email').fill('operator@example.com')
+  await page.getByLabel('Password').fill(kit.PASSWORD)
+  await kit.press(page, 'Sign in')
+  kit.ahead = 1
+  await page.getByLabel('Authenticator code').fill(kit.totp(secret))
+  await kit.press(page, 'Sign in')
+  await kit.sees(page, 'All shops')
   return page
 }
 

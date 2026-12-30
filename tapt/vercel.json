@@ -1,11 +1,19 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "fastapi",
-  "regions": ["iad1"],
+  "regions": [
+    "iad1"
+  ],
   "functions": {
     "app.py": {
       "maxDuration": 30,
       "excludeFiles": "{tests/**,docs/**,tools/**}"
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/cron/wallet",
+      "schedule": "* * * * *"
+    }
+  ]
 }

@@ -2,18 +2,19 @@
 import ipaddress
 import logging
 import os
+from html import escape
 from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg import DataError
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
-from . import auth, config, ledger, reports, shops, sign
+from . import auth, config, ledger, outbox, reports, shops, sign, wallet, wallet_web
 from .db import Refused, Unavailable, current, one, rows, tx
 
 log = logging.getLogger("tapt")
@@ -21,7 +22,7 @@ CARD_DAYS = 400
 DEVICE_DAYS = 400
 MAX_JSON = 32 * 1024
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
-       "font-src 'self'; connect-src 'self'; media-src 'self' blob:; form-action 'self'; base-uri 'none'; "
+       "font-src 'self'; manifest-src 'self'; connect-src 'self'; media-src 'self' blob:; form-action 'self'; base-uri 'none'; "
        "frame-ancestors 'none'")
 
 
@@ -116,6 +117,10 @@ class Settings(Body):
     color: str | None = Field(None, max_length=7)
     accent: str | None = Field(None, max_length=7)
     timezone: str | None = Field(None, max_length=64)
+    address: str | None = Field(None, max_length=200)
+    phone: str | None = Field(None, max_length=30)
+    contact_email: str | None = Field(None, max_length=254)
+    location: str | None = Field(None, max_length=60)
     wait_minutes: int | None = Field(None, ge=0, le=1440)
     require_receipt: bool | None = None
     menu_url: str | None = Field(None, max_length=300)
@@ -215,7 +220,10 @@ def create_app() -> FastAPI:
             size = request.headers.get("content-length", "")
             is_logo = request.url.path.endswith("/logo")
             kind = request.headers.get("content-type", "").split(";")[0].strip()
-            if not same_origin(request):
+            from_phone = request.url.path.startswith("/wallet/apple/")  # Not a browser: it has a token and no cookies.
+            if from_phone and request.method == "DELETE":
+                response = await call_next(request)
+            elif not from_phone and not same_origin(request):
                 response = JSONResponse({"code": "origin", "detail": "Open this page directly and try again."}, 403)
             elif not size.isdigit() or int(size) > (shops.LOGO_BYTES if is_logo else MAX_JSON):
                 response = JSONResponse({"code": "too_big", "detail": "Use an image up to 2 MB." if is_logo
@@ -230,7 +238,7 @@ def create_app() -> FastAPI:
         headers["X-Content-Type-Options"] = "nosniff"
         headers["Referrer-Policy"] = "no-referrer"
         headers["X-Frame-Options"] = "DENY"
-        headers["Permissions-Policy"] = "camera=(self), microphone=(), geolocation=()"
+        headers["Permissions-Policy"] = "camera=(self), microphone=(), geolocation=(self)"
         headers["Content-Security-Policy"] = CSP
         if not config.dev():
             headers["Strict-Transport-Security"] = "max-age=31536000"
@@ -258,7 +266,18 @@ def create_app() -> FastAPI:
     # --- pages ---
 
     def page(name):
-        return FileResponse(config.ROOT / "pages" / f"{name}.html", media_type="text/html")
+        text = (config.ROOT / "pages" / f"{name}.html").read_text(encoding="utf-8")
+        return HTMLResponse(text.replace("{{product}}", escape(config.product())))
+
+    @app.get("/counter.webmanifest")
+    def manifest():
+        """Lets a tablet keep the counter on its home screen and open it full screen."""
+        icon = {"type": "image/png", "sizes": "512x512"}
+        return JSONResponse({
+            "id": "/counter", "name": f"{config.product()} counter", "short_name": "Counter", "start_url": "/counter", "scope": "/",
+            "display": "standalone", "background_color": "#f4f4f2", "theme_color": "#f4f4f2",
+            "icons": [{**icon, "src": "/static/icon-512.png"}, {**icon, "src": "/static/icon-maskable.png", "purpose": "maskable"}]},
+            media_type="application/manifest+json")
 
     @app.get("/")
     def root():
@@ -284,8 +303,8 @@ def create_app() -> FastAPI:
 
     def show_card(db, response, shop, member):
         card_cookie(response, shop, member)
-        return {"shop": shops.public(db, shop), "card": {**ledger.card(member, shop),
-                                                         "qr": sign.qr_svg(member["code"])}}
+        return {"shop": shops.public(db, shop), "wallet": {**wallet.offered(db, shop), "badges": wallet.BADGES},
+                "card": {**ledger.card(member, shop), "qr": sign.qr_svg(member["code"])}}
 
     @app.get("/api/shops/{slug}")
     def shop_page(request: Request, response: Response, slug: str):
@@ -346,6 +365,11 @@ def create_app() -> FastAPI:
         shop = one(db, "SELECT * FROM shops WHERE id=%s", (shop_id,))
         return {**shops.public(db, shop), "require_receipt": shop["require_receipt"]}
 
+    def answer(db, actor, result) -> dict:
+        """The shop comes along each time, so an owner's change shows at the counter with the next scan.
+        `send` asks the page to have Wallet updates sent, which never holds up the counter."""
+        return {**result, "shop": counter_shop(db, actor.shop_id), "send": outbox.waiting(db, actor.shop_id)}
+
     @app.post("/api/counter/pair")
     def pair(request: Request, response: Response, data: Token):
         auth.throttle(f"pair:{client_ip(request)}", 20, 10)
@@ -387,21 +411,20 @@ def create_app() -> FastAPI:
             _, actor = at_counter(request, db)
             result = ledger.stamp(db, actor, data.code, data.key, data.receipt, data.override, data.scanned,
                                   data.amount)
-            # The shop comes along each time, so an owner's change shows at the counter with the next scan.
-            return {**result, "shop": counter_shop(db, actor.shop_id)}
+            return answer(db, actor, result)
 
     @app.post("/api/counter/redeem")
     def redeem(request: Request, data: Redeem):
         with tx() as db:
             _, actor = at_counter(request, db)
             result = ledger.redeem(db, actor, data.code, data.key, data.receipt, data.prize_id, data.cost)
-            return {**result, "shop": counter_shop(db, actor.shop_id)}
+            return answer(db, actor, result)
 
     @app.post("/api/counter/undo")
     def undo(request: Request, data: Undo):
         with tx() as db:
             _, actor = at_counter(request, db)
-            return {**ledger.undo(db, actor, data.event_id, data.key), "shop": counter_shop(db, actor.shop_id)}
+            return answer(db, actor, ledger.undo(db, actor, data.event_id, data.key))
 
     @app.post("/api/counter/find")
     def counter_find(request: Request, data: Email):
@@ -419,7 +442,7 @@ def create_app() -> FastAPI:
             if not result.get("replayed"):
                 auth.audit(db, "card replaced", f"by {who['name']}", actor.shop_id)
         link = f"{base_url(request)}/s/{shop['slug']}#{result['card']['code']}"
-        return {**result, "qr": sign.qr_svg(link)}
+        return {**result, "qr": sign.qr_svg(link), "send": True}
 
     def see_browser(response, email):
         give_cookie(response, "rk_known", auth.known(email.lower()), CARD_DAYS * 86400, "/api/login")
@@ -479,6 +502,7 @@ def create_app() -> FastAPI:
             account = auth.account_for(db, token_of(request))
             result = {"account": account, "shops": reports.all_shops(db, account)}
             if account["role"] == "operator":
+                result["wallet"] = wallet_web.for_operator(db)
                 result["accounts"] = rows(db, """
                     SELECT a.id, a.email, a.name, a.role, a.password_hash IS NOT NULL AS ready,
                            a.disabled_at IS NOT NULL AS disabled,
@@ -502,6 +526,8 @@ def create_app() -> FastAPI:
             account = auth.require_operator(db, token_of(request))
             shop = shops.by_slug(db, slug)
             db.execute("UPDATE shops SET status=%s WHERE id=%s", (data.status, shop["id"]))
+            if data.status != shop["status"]:
+                outbox.shop_changed(db, shop["id"])
             auth.audit(db, f"shop {data.status}", "", shop["id"], account["id"])
             return {"status": data.status}
 
@@ -580,6 +606,7 @@ def create_app() -> FastAPI:
             account, shop = auth.require_shop(db, token_of(request), slug)
             details = shops.settings(db, shop)
             return {"account": account, "shop": details, "sign_problem": sign.problem(details), "url": f"{base_url(request)}/s/{slug}",
+                    "wallet": wallet_web.for_shop(db, account, shop),
                     "totals": reports.totals(db, shop["id"]), "month": reports.month(db, shop["id"]),
                     "join_qr": sign.qr_svg(f"{base_url(request)}/s/{slug}"),
                     "daily": reports.daily(db, shop["id"], shop["timezone"]),
@@ -705,4 +732,5 @@ def create_app() -> FastAPI:
         return Response("\ufeff" + text, media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="{slug}-marketing.csv"'})
 
+    wallet_web.add_routes(app, base_url, client_ip)
     return app

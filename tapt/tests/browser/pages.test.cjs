@@ -1,24 +1,7 @@
 // Every page at phone and desktop sizes: accessibility, narrow screens, keyboard use.
 const {test} = require('node:test')
 const kit = require('./kit.cjs')
-const {assert, open, press, sees, type} = kit
-const SHOTS = process.env.SHOTS  // Set to a folder to save a picture of each screen.
-
-async function check(page, name) {
-  await page.addScriptTag({path: require.resolve('axe-core/axe.min.js')}).catch(() => {})
-  if (!await page.evaluate(() => 'axe' in window)) await page.evaluate(require('node:fs').readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8'))
-  const found = await page.evaluate(() => window.axe.run(document, {runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']}))
-  const issues = found.violations.map(v => `${v.id}: ${v.nodes.map(n => n.target).join(' | ')}`)
-  const size = page.viewportSize()
-  if (SHOTS) await page.screenshot({path: `${SHOTS}/${name}.png`, fullPage: true})
-  await page.setViewportSize({width: 320, height: 700})
-  const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
-  if (wide > 0) issues.push(`${wide}px too wide at 320px`)
-  if (SHOTS) await page.screenshot({path: `${SHOTS}/${name}-320.png`, fullPage: true})
-  await page.setViewportSize(size)
-  page.problems = page.problems.filter(problem => !/axe/.test(problem) && !/addScriptTag|inline script/i.test(problem))
-  assert.deepEqual([...issues, ...page.problems], [], name)
-}
+const {assert, check, open, press, sees, type} = kit
 
 test('customer and counter pages', {timeout: 60000}, async () => {
   const visitor = await open('/s/forma', kit.phone)
@@ -67,21 +50,7 @@ test('customer and counter pages', {timeout: 60000}, async () => {
 
 test('owner and operator pages', {timeout: 60000}, async () => {
   await check(await open('/login'), 'login')
-  const setup = await open(`/welcome#${kit.ready.operator}`)
-  await sees(setup, 'Set up your sign-in')
-  await check(setup, 'welcome')
-  await setup.getByText('Can’t scan it?').click()
-  const secret = await setup.locator('fieldset code').textContent()
-  await setup.getByLabel('New password').fill(kit.PASSWORD)
-  await setup.getByLabel('6-digit code').fill(kit.totp(secret))
-  await press(setup, 'Save and continue')
-  await setup.getByLabel('Email').fill('operator@example.com')
-  await setup.getByLabel('Password').fill(kit.PASSWORD)
-  await press(setup, 'Sign in')
-  kit.ahead = 1
-  await setup.getByLabel('Authenticator code').fill(kit.totp(secret))
-  await press(setup, 'Sign in')
-  await sees(setup, 'All shops')
+  const setup = await kit.operator(page => check(page, 'welcome'))
   await check(setup, 'home')
   await press(setup, 'Add a shop')
   await check(setup, 'new-shop')

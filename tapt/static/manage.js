@@ -1,7 +1,8 @@
 // One shop: how it's doing, the counter, members and settings.
-import {$, api, ask, copy, dialog, dollars, engraving, failure, field, form, h, icon, link, paint, points, primary, shareLink, show, signIn, signView, tick,
+import {$, api, ask, copy, dialog, dollars, engraving, failure, field, form, h, icon, link, paint, points, primary, product, shareLink, show, signIn, signView, tick,
   toast} from './ui.js'
 import {brandFields, number, percent, preview, shopValues, timezones} from './fields.js'
+import {connections} from './wallet.js'
 
 const slug = location.pathname.split('/')[2]
 const base = `/api/manage/${slug}`
@@ -20,7 +21,7 @@ async function load() {
     return signIn(problem) || failure(problem, load)
   }
   $('#out').hidden = false
-  document.title = `${data.shop.name} · Tapt`
+  document.title = `${data.shop.name} · ${product}`
   render()
 }
 
@@ -35,6 +36,9 @@ async function change(path, body, done) {
     if (!signIn(problem)) toast(problem.message)
   }
 }
+
+/** Update cards saved in phone wallets now. The server also retries by itself. */
+const sendWallets = () => { if (data.wallet.saved) api(`${base}/send`, {}).catch(() => {}) }
 
 function render() {
   const {shop} = data
@@ -241,6 +245,7 @@ function settings() {
   const url = (label, name, placeholder) => field(label, name, {type: 'url', value: shop[name], maxlength: '300', placeholder})
   const node = form([
     brandFields(shop, data.totals.members > 0),
+    contactFields(shop),
     h('fieldset', {}, h('legend', {}, 'Rules'),
       field('Minutes between visits', 'wait_minutes', {type: 'number', value: String(shop.wait_minutes), min: '0', max: '1440', required: true, inputmode: 'numeric'},
         'Staff are warned if the same card is used again sooner. Use 0 for no wait.'),
@@ -256,18 +261,64 @@ function settings() {
       require_receipt: 'require_receipt' in values})
     toast('Saved')
     await load()
+    sendWallets()
   })
-  return h('div', {className: 'split'}, h('div', {}, logo(shop), node), preview(node, shop))
+  return [walletPanel(shop), h('div', {className: 'split'}, h('div', {}, logo(shop), node), preview(node, shop))]
+}
+
+/** Where the shop is and how to reach it. Wallet cards must show this. */
+function contactFields(shop) {
+  const spot = field('Map location', 'location', {value: shop.location, maxlength: '60', autocomplete: 'off', placeholder: '40.8126, -73.9626'},
+    'Optional. Phones can then suggest the card when a customer is near.')
+  const locate = link('Use where I am now', () => {
+    locate.disabled = true
+    navigator.geolocation.getCurrentPosition(({coords}) => {
+      spot.querySelector('input').value = `${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`
+      locate.disabled = false
+      toast('Location filled in. Save to keep it.')
+    }, () => {
+      locate.disabled = false
+      toast('We couldn’t get your location. Copy it from a map instead.')
+    }, {enableHighAccuracy: true, timeout: 15000})
+  })
+  return h('fieldset', {}, h('legend', {}, 'Contact details'), h('p', {}, 'Shown on the back of cards saved to a phone’s wallet.'),
+    field('Address', 'address', {value: shop.address, maxlength: '200', autocomplete: 'street-address', placeholder: '1 Main Street, Springfield'}),
+    h('div', {className: 'pair'}, field('Phone', 'phone', {type: 'tel', value: shop.phone, maxlength: '30', autocomplete: 'tel'}),
+      field('Email for customers', 'contact_email', {type: 'email', value: shop.contact_email, maxlength: '254', autocomplete: 'email'})),
+    h('div', {className: 'field'}, spot, locate))
+}
+
+/** Owners see this once the service is on for their shop. Operators can switch it. */
+function walletPanel(shop) {
+  const {on, saved, missing, offered, own} = data.wallet
+  if (!on && !own) return null
+  const shown = Object.entries({apple: 'Apple Wallet', google: 'Google Wallet'}).filter(([kind]) => offered[kind]).map(([, name]) => name).join(' and ')
+  return h('section', {className: 'panel'}, h('div', {className: 'title'}, h('h2', {}, 'Wallet cards'),
+      own && h('button', {className: 'secondary', type: 'button', onclick: async () => {
+        if (on && !await ask(`Turn off wallet cards for ${shop.name}?`, 'New customers can’t save one. Cards already on phones keep updating.', 'Turn off')) return
+        try {
+          await api(`/api/admin/shops/${slug}/wallet`, {on: !on})
+          await load()
+        } catch (problem) {
+          if (!signIn(problem)) toast(problem.message)
+        }
+      }}, on ? 'Turn off' : 'Turn on')),
+    h('p', {}, !on ? 'Off for this shop. When it’s on, customers can keep their card in their phone’s own wallet.'
+      : shown ? `Customers can add their card to ${shown}. ${saved ? saved === 1 ? '1 customer has one saved.' : `${number(saved)} customers have one saved.` : 'No one has saved one yet.'}`
+      : missing ? 'Almost ready.' : shop.status === 'paused' ? 'Hidden while the shop is paused.' : 'Not connected yet.'),
+    on && missing && h('p', {className: 'notice'}, missing, ' It’s under Contact details below, and wallet cards must show it.'),
+    own && h('details', {}, h('summary', {}, 'Use this shop’s own Apple or Google account'),
+      h('p', {}, 'Without one, this shop uses the shared connection. Cards already saved stay on the connection they were made with.'), connections(own, load, slug)))
 }
 
 function logo(shop) {
   const input = h('input', {type: 'file', id: 'logo', accept: 'image/png,image/jpeg,image/webp', className: 'hidden', onchange: async () => {
     const [file] = input.files
-    if (file) await change('/logo', file.size > 2 * 1024 * 1024 ? await shrink(file) : file, 'Logo saved')
+    if (file && await change('/logo', file.size > 2 * 1024 * 1024 ? await shrink(file) : file, 'Logo saved')) sendWallets()
   }})
   return h('fieldset', {}, h('legend', {}, 'Logo'), h('p', {}, 'PNG, JPEG or WebP. It appears on the card and the sign.'),
     h('p', {className: 'buttons'}, input, h('label', {for: 'logo', className: 'secondary'}, shop.logo_tag ? 'Change logo' : 'Upload logo'),
-      shop.logo_tag && link('Remove logo', () => change('/logo', new Blob([]), 'Logo removed'))))
+      shop.logo_tag && link('Remove logo', async () => { if (await change('/logo', new Blob([]), 'Logo removed')) sendWallets() })))
 }
 
 /** Phone photos are often over the 2 MB limit, so reduce them here first. */

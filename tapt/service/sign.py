@@ -44,14 +44,14 @@ def _luminance(color: str) -> float:
     return .2126 * r + .7152 * g + .0722 * b
 
 
-def _contrast(a: str, b: str) -> float:
+def contrast(a: str, b: str) -> float:
     dark, light = sorted((_luminance(a), _luminance(b)))
     return (light + .05) / (dark + .05)
 
 
 def text_on(color: str) -> str:
     """White wherever it reads well, otherwise black. One of them always reaches 4.5:1."""
-    return "#ffffff" if _contrast("#ffffff", color) >= 4.5 else "#000000"
+    return "#ffffff" if contrast("#ffffff", color) >= 4.5 else "#000000"
 
 
 def problem(shop: dict) -> str:
@@ -96,19 +96,23 @@ def _font(text, bold):
     return "DejaVuSans-Bold" if bold else "DejaVuSans"
 
 
-def _engraving(page, slug, x, y, size):
-    """The shop's own woven pattern, the same one `engraving` in ui.js draws on its card."""
+def rings(slug: str) -> list:
+    """The shop's own woven pattern, as (steps, radius at an angle). `engraving` in ui.js draws the same one."""
     seed = 7
     for c in slug:
         seed = (seed * 31 + ord(c)) % 1000003
     outer, inner, depth = 6 + seed % 13, 5 + seed // 13 % 9, 4 + seed // 117 % 7
-    rings = []
+    found = []
     for n in range(14):
         turn = tau * n / 14
-        rings.append((300, lambda a, t=turn: 40 + depth * cos(outer * a + t) + 1.5 * cos(2 * outer * a)))
-        rings.append((240, lambda a, t=turn: 19 + depth * cos(inner * a - t)))
+        found.append((300, lambda a, t=turn: 40 + depth * cos(outer * a + t) + 1.5 * cos(2 * outer * a)))
+        found.append((240, lambda a, t=turn: 19 + depth * cos(inner * a - t)))
+    return found
+
+
+def _engraving(page, slug, x, y, size):
     scale = size / 100
-    for steps, radius in rings:
+    for steps, radius in rings(slug):
         path = page.beginPath()
         for step in range(steps):
             angle = tau * step / steps
@@ -131,7 +135,7 @@ def sign_pdf(shop: dict, url: str, size: str = "letter") -> bytes:
     seam = height * .47
     ink = text_on(shop["color"])
     accent = shop.get("accent") or ink
-    if _contrast(accent, shop["color"]) < 3:
+    if contrast(accent, shop["color"]) < 3:
         accent = ink
 
     page.setFillColorRGB(*_rgb(shop["color"]))

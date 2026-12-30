@@ -30,6 +30,7 @@ export async function api(path, body) {
 }
 
 export const $ = selector => document.querySelector(selector)
+export const product = $('meta[name=application-name]').content
 
 /** Build an element. Text always goes in as text, never as markup. */
 export function h(tag, props = {}, ...children) {
@@ -135,7 +136,8 @@ export function tick(label, name, checked = false, hint = '') {
 
 const FIELD_FOR = {bad_email: 'email', email_used: 'email', bad_slug: 'slug', slug_taken: 'slug', weak_password: 'password',
   bad_pin: 'pin', weak_pin: 'pin', need_code: 'code', bad_code: 'code', bad_amount: 'amount', too_small: 'amount', receipt_needed: 'receipt', receipt_used: 'receipt',
-  bad_timezone: 'timezone'}
+  bad_timezone: 'timezone', bad_phone: 'phone', bad_location: 'location', bad_certificate: 'file', wrong_request: 'file', identity_locked: 'file',
+  bad_account: 'file'}
 
 /** A form that blocks double submits and shows failures next to its button. */
 export function form(children, onsubmit, props = {}) {
@@ -280,6 +282,7 @@ export function cardView(shop, card, brief = false, before = null) {
 }
 
 export const points = count => `${count.toLocaleString()} ${count === 1 ? 'point' : 'points'}`
+export const day = moment => new Date(moment).toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric'})
 export const dollars = cents => (cents / 100).toLocaleString(undefined, {style: 'currency', currency: 'USD'})
 
 /** A points card: the balance, then every reward and how far off it is. */
