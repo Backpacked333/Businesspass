@@ -1,6 +1,6 @@
 # SDE: live-service
 
-Built 2026-12-30 in `returnkit/`, following ADR-001 and ADR-002.
+Built 2026-12-30 in `tapt/`, following ADR-001 and ADR-002.
 
 - `service/`: `ledger` (stamps, rewards, undo, replacement), `auth` (accounts, authenticator codes, devices, PINs, sessions, throttles), `shops`, `reports`, `sign`, `wallet`, `web` (routes), `db`, `config`.
 - `pages/` and `static/`: seven pages in plain HTML, CSS and ES modules. No build step. jsQR is the only browser library.

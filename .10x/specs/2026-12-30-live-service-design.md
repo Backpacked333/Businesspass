@@ -1,6 +1,7 @@
 # Returnkit live service: design
 
 Status: approved 2026-12-30. "Returnkit" stays the working name and lives in one setting.
+Renamed to Tapt on 2026-12-30, along with the folder and settings.
 
 ## Goal
 

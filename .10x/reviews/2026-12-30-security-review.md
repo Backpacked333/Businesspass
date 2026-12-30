@@ -1,6 +1,6 @@
 # Security review: live service
 
-Date: 2026-12-30. An independent reviewer read and attacked the running app. It reported 17 findings. All are fixed, with tests in `returnkit/tests/test_review.py` and the browser tests.
+Date: 2026-12-30. An independent reviewer read and attacked the running app. It reported 17 findings. All are fixed, with tests in `tapt/tests/test_review.py` and the browser tests.
 
 | Finding | Fix |
 | --- | --- |

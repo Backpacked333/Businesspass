@@ -1,6 +1,6 @@
 # DBA: live-service
 
-Schema in `returnkit/migrations/001_initial.sql`. Migrations are numbered SQL files, applied once under an advisory lock.
+Schema in `tapt/migrations/001_initial.sql`. Migrations are numbered SQL files, applied once under an advisory lock.
 
 - Every shop-owned row has `shop_id`. Composite foreign keys make a cross-shop reference impossible.
 - `events` is append-only and stores resulting balances, so a retry returns the first answer. `members` holds the current balance, updated under a row lock in the same transaction.

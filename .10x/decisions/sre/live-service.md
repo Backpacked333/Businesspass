@@ -5,4 +5,4 @@
 - **Failure limits:** a request gives up after 5 seconds waiting for a card and 10 seconds in total on a query, so one stuck request can't stop a shop.
 - **Lost connections:** a counter can safely press Try again. Each action has a key and counts once.
 - **Data loss:** up to a day with Supabase Pro's daily backups. Practise a restore before the first paying shop.
-- **Runbook:** `returnkit/docs/RUNBOOK.md`.
+- **Runbook:** `tapt/docs/RUNBOOK.md`.
