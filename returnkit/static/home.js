@@ -1,5 +1,5 @@
 // All shops at a glance. Operators can also create shops and manage who signs in.
-import {$, api, ask, dialog, failure, field, form, h, icon, link, paint, primary, shareLink, show, signIn,
+import {$, api, ask, dialog, engraving, failure, field, form, h, icon, link, paint, primary, shareLink, show, signIn,
   toast} from './ui.js'
 import {brandFields, number, percent, preview, shopValues, timezones} from './fields.js'
 
@@ -39,10 +39,10 @@ const tile = (label, value) => h('div', {}, h('dt', {}, label), h('dd', {}, valu
 
 function render({shops, accounts}, operator) {
   const quiet = shops.filter(shop => shop.quiet)
-  show(h('div', {className: 'title'}, h('h1', {}, operator ? 'All shops' : 'Your shops'),
-      operator && h('button', {className: 'primary', type: 'button', onclick: newShop}, 'Add a shop', icon('arrow'))),
+  show(h('div', {className: 'hero'}, engraving('returnkit'), h('div', {className: 'title'}, h('h1', {}, operator ? 'All shops' : 'Your shops'),
+      operator && h('button', {className: 'primary', type: 'button', onclick: newShop}, icon('plus'), 'Add a shop')),
     shops.length > 0 && h('dl', {className: 'tiles'}, tile('Shops', number(shops.length)), tile('Members', number(sum(shops, 'members'))),
-      tile('Visits, last 7 days', number(sum(shops, 'visits_7'))), tile('Rewards used, last 30 days', number(sum(shops, 'redeemed_30')))),
+      tile('Visits, last 7 days', number(sum(shops, 'visits_7'))), tile('Rewards used, last 30 days', number(sum(shops, 'redeemed_30'))))),
     quiet.length > 0 && h('p', {className: 'notice'}, quiet.length === 1
       ? `${quiet[0].name} has had no visits in the last 7 days. It may be worth a call.`
       : `${quiet.length} shops have had no visits in the last 7 days: ${quiet.map(shop => shop.name).join(', ')}.`),

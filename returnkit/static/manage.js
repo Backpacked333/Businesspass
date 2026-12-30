@@ -1,5 +1,5 @@
 // One shop: how it's doing, the counter, members and settings.
-import {$, api, ask, copy, dialog, dollars, failure, field, form, h, icon, link, points, primary, shareLink, show, signIn, tick,
+import {$, api, ask, copy, dialog, dollars, engraving, failure, field, form, h, icon, link, paint, points, primary, shareLink, show, signIn, tick,
   toast} from './ui.js'
 import {brandFields, number, percent, preview, shopValues, timezones} from './fields.js'
 
@@ -39,11 +39,12 @@ async function change(path, body, done) {
 function render() {
   const {shop} = data
   const tab = location.hash.slice(1) in TABS ? location.hash.slice(1) : 'overview'
-  show(data.account.role === 'operator' && h('a', {className: 'back', href: '/admin'}, icon('back'), 'All shops'),
+  paint(document.body, shop)
+  show(h('div', {className: 'hero'}, engraving(slug), data.account.role === 'operator' && h('a', {className: 'back', href: '/admin'}, icon('back'), 'All shops'),
     h('div', {className: 'title'}, h('h1', {}, shop.name), shop.status === 'paused' && h('span', {className: 'badge'}, 'Paused'),
       h('a', {href: data.url, target: '_blank', rel: 'noopener'}, 'Customer page')),
     h('nav', {className: 'tabs', 'aria-label': 'Shop sections'}, Object.entries(TABS).map(([id, label]) =>
-      h('a', {href: `#${id}`, 'aria-current': id === tab ? 'page' : null}, label))),
+      h('a', {href: `#${id}`, 'aria-current': id === tab ? 'page' : null}, label)))),
     {overview, counter, members, shop: settings}[tab]())
 }
 addEventListener('hashchange', () => { if (data) render() })
@@ -58,14 +59,14 @@ function overview() {
       h('li', {}, 'Check the card, reward and logo under ', h('a', {href: '#shop'}, 'Shop'), '.'),
       h('li', {}, 'Add your team and a counter device under ', h('a', {href: '#counter'}, 'Counter'), '.'),
       h('li', {}, 'Print the sign from the same page and put it where customers pay.'))),
-    h('dl', {className: 'tiles'}, [['Members', number(totals.members)], ['Visits', number(totals.visits)],
+    h('div', {className: 'board'}, h('dl', {className: 'tiles'}, [['Members', number(totals.members)], ['Visits', number(totals.visits)],
       ['Repeat rate', percent(totals.repeaters, totals.visitors)], ['Rewards used', number(totals.redeemed)]]
-      .map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value)))),
+      .map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value)))), chart(daily)),
     h('p', {className: 'fine'}, 'Repeat rate is the share of visiting customers who have come back at least once.',
       data.shop.kind === 'points' && ` ${dollars(totals.sales_cents)} in sales recorded with cards. ${number(totals.members_ready)} ${
         totals.members_ready === 1 ? 'member has' : 'members have'} enough points for a reward.`,
       totals.rewards_ready > 0 && ` ${number(totals.rewards_ready)} earned ${totals.rewards_ready === 1 ? 'reward is' : 'rewards are'} waiting to be used.`),
-    chart(daily), activity(recent)]
+    activity(recent)]
 }
 
 const day = (text, options) => new Date(`${text}T00:00:00Z`).toLocaleDateString(undefined, {timeZone: 'UTC', ...options})

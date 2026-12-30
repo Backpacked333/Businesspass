@@ -21,7 +21,7 @@ CARD_DAYS = 400
 DEVICE_DAYS = 400
 MAX_JSON = 32 * 1024
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
-       "connect-src 'self'; media-src 'self' blob:; form-action 'self'; base-uri 'none'; "
+       "font-src 'self'; connect-src 'self'; media-src 'self' blob:; form-action 'self'; base-uri 'none'; "
        "frame-ancestors 'none'")
 
 

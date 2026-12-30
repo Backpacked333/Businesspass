@@ -121,3 +121,29 @@ test('points pages', {timeout: 60000}, async () => {
   await owner.getByRole('link', {name: 'Shop', exact: true}).click()
   await check(owner, 'points-shop')
 })
+
+test('a card reads clearly in any colors a shop picks', {timeout: 60000}, async () => {
+  const page = await open('/s/forma', kit.phone)
+  const worst = await page.evaluate(async () => {
+    const {cardView, contrast} = await import('/static/ui.js')
+    const steps = ['00', '33', '66', '99', 'cc', 'ff']
+    const colors = steps.flatMap(r => steps.flatMap(g => steps.map(b => `#${r}${g}${b}`)))
+    const least = {}
+    for (const [n, color] of colors.entries()) {
+      for (const accent of [color, '#ffffff', '#000000', colors[(n * 37 + 11) % colors.length]]) {
+        const card = cardView({slug: 'x', name: 'X', kind: 'punch', reward: 'Tea', goal: 3, color, accent}, {stamps: 1})
+        const get = name => card.style.getPropertyValue(`--${name}`)
+        // The card darkens or lightens toward one corner by up to 16% of its shade.
+        const part = (hex, at) => parseInt(hex.slice(at, at + 2), 16)
+        const corner = '#' + [1, 3, 5].map(at => Math.round(.84 * part(color, at) + .16 * part(get('shade'), at)).toString(16).padStart(2, '0')).join('')
+        for (const back of [color, corner]) {
+          for (const [name, needs] of [['on-brand', 4.5], ['accent-text', 4.5], ['accent', 3]]) least[name] = Math.min(least[name] ?? 99, contrast(get(name), back) / needs)
+        }
+        for (const [text, back] of [['on-accent', 'accent'], ['on-button', 'button']]) least[text] = Math.min(least[text] ?? 99, contrast(get(text), get(back)) / 4.5)
+        least.button = Math.min(least.button ?? 99, contrast(get('button'), '#ffffff') / 3)
+      }
+    }
+    return least
+  })
+  for (const [name, ratio] of Object.entries(worst)) assert.ok(ratio >= 1, `${name} is too faint: ${ratio}`)
+})

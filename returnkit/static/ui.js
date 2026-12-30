@@ -47,19 +47,56 @@ export function h(tag, props = {}, ...children) {
 const ICONS = {
   arrow: 'M2 12h19m-7-7 7 7-7 7',
   tick: 'm5 12 5 5L19.5 7',
-  gift: 'M4 11h16v10H4zM2.5 7h19v4h-19zM12 7v14M12 7S10.500 2.500 7.500 3 7 7 12 7Zm0 0s1.500-4.500 4.500-4S17 7 12 7Z',
+  gift: 'M4 11.5h16V20a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM3 7.500h18v4H3zM12 7.500V21M12 7.500C11 4 9.500 3 8 3a2.200 2.200 0 0 0 0 4.500zM12 7.500C13 4 14.500 3 16 3a2.200 2.200 0 0 1 0 4.500z',
   copy: 'M9 9h12v12H9zM5 15H3V3h12v2',
   cross: 'M5 5l14 14M19 5 5 19',
+  plus: 'M12 5v14M5 12h14',
   back: 'M22 12H3m7-7-7 7 7 7',
 }
 
-export function icon(name) {
+function drawing(viewBox, ...paths) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-  svg.setAttribute('viewBox', '0 0 24 24')
+  svg.setAttribute('viewBox', viewBox)
   svg.setAttribute('aria-hidden', 'true')
-  const path = document.createElementNS(svg.namespaceURI, 'path')
-  path.setAttribute('d', ICONS[name])
-  svg.append(path)
+  for (const d of paths) {
+    const path = document.createElementNS(svg.namespaceURI, 'path')
+    path.setAttribute('d', d)
+    svg.append(path)
+  }
+  return svg
+}
+export const icon = name => drawing('0 0 24 24', ICONS[name])
+
+/** A closed curve around (cx, cy), drawn from a radius that varies with the angle. */
+function curve(cx, cy, steps, radius) {
+  let d = ''
+  for (let n = 0; n < steps; n++) {
+    const angle = 2 * Math.PI * n / steps, r = radius(angle)
+    d += `${n ? 'L' : 'M'}${(cx + r * Math.cos(angle)).toFixed(2)} ${(cy + r * Math.sin(angle)).toFixed(2)}`
+  }
+  return d + 'Z'
+}
+
+const SEAL = curve(12, 12, 120, angle => 10.4 + .75 * Math.cos(12 * angle))
+function seal() {
+  const svg = drawing('0 0 24 24', SEAL, 'm8 12.3 2.7 2.7 5.300-5.800')
+  svg.firstChild.setAttribute('class', 'seal')
+  return svg
+}
+
+/** Fine woven lines, like those on a banknote. The shop's address decides the pattern; sign.py draws the same one. */
+export function engraving(seed) {
+  let hash = 7
+  for (const c of seed) hash = (hash * 31 + c.charCodeAt(0)) % 1000003
+  const outer = 6 + hash % 13, inner = 5 + Math.floor(hash / 13) % 9, depth = 4 + Math.floor(hash / 117) % 7
+  const rings = []
+  for (let n = 0; n < 14; n++) {
+    const turn = 2 * Math.PI * n / 14
+    rings.push(curve(50, 50, 300, angle => 40 + depth * Math.cos(outer * angle + turn) + 1.5 * Math.cos(2 * outer * angle)))
+    rings.push(curve(50, 50, 240, angle => 19 + depth * Math.cos(inner * angle - turn)))
+  }
+  const svg = drawing('0 0 100 100', rings.join(''))
+  svg.setAttribute('class', 'engraving')
   return svg
 }
 
@@ -73,7 +110,7 @@ export const show = (...children) => {
 }
 
 export const primary = (label, onclick, props = {}) =>
-  h('button', {className: 'primary', type: onclick ? 'button' : 'submit', onclick, ...props}, label, icon('arrow'))
+  h('button', {className: 'primary', type: onclick ? 'button' : 'submit', onclick, ...props}, label)
 export const link = (label, onclick, props = {}) =>
   h('button', {className: 'link', type: 'button', onclick, ...props}, label)
 
@@ -178,8 +215,8 @@ export const qrImage = (svg, alt) =>
 
 // --- colors ------------------------------------------------------------------
 
-const PAGE = '#faf8f3'
-const INK = '#152d24'
+const PAGE = '#f4f4f2'
+const INK = '#14140f'
 
 function luminance(color) {
   const [r, g, b] = [1, 3, 5].map(at => {
@@ -192,36 +229,42 @@ export function contrast(a, b) {
   const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x)
   return (light + .05) / (dark + .05)
 }
-const textOn = color => contrast('#ffffff', color) >= contrast('#000000', color) ? '#ffffff' : '#000000'
+// White wherever it reads well, otherwise black. One of them always reaches 4.5:1.
+const textOn = color => contrast('#ffffff', color) >= 4.5 ? '#ffffff' : '#000000'
 
 /** Apply a shop's colors, swapping any that would be unreadable. */
 export function paint(node, shop) {
   const text = textOn(shop.color)
-  const accent = contrast(shop.accent, shop.color) >= 3 ? shop.accent : text
+  const shade = text === '#ffffff' ? '#000000' : '#ffffff'  // The card's shading only ever helps its text.
+  const deep = '#' + [1, 3, 5].map(at => Math.round(.84 * parseInt(shop.color.slice(at, at + 2), 16)
+    + .16 * parseInt(shade.slice(at, at + 2), 16)).toString(16).padStart(2, '0')).join('')
+  const reads = Math.min(contrast(shop.accent, shop.color), contrast(shop.accent, deep))
+  const accent = reads >= 3 ? shop.accent : text
   const button = contrast(shop.color, PAGE) >= 3 ? shop.color : INK
-  for (const [name, value] of Object.entries({brand: shop.color, 'on-brand': text, accent, 'on-accent': textOn(accent),
+  for (const [name, value] of Object.entries({brand: shop.color, 'on-brand': text, shade, accent, 'accent-text': reads >= 4.5 ? accent : text, 'on-accent': textOn(accent),
     button, 'on-button': textOn(button)})) node.style.setProperty(`--${name}`, value)
   return node
 }
 
 export const logoUrl = shop => `/api/shops/${shop.slug}/logo?v=${shop.logo_tag}`
 
-/** The stamp card, used on the customer's phone, at the counter and in previews. */
-export function cardView(shop, card, brief = false) {
-  if (shop.kind === 'points') return pointsView(shop, card, brief)
+const passHead = shop => h('div', {className: 'pass-head'}, shop.logo_tag && h('img', {src: logoUrl(shop), alt: ''}), h('span', {}, shop.name))
+const long = text => text.length > 22 ? 'long' : null
+
+/** The card, used on the customer's phone, at the counter and in previews. Anything gained since `before` is shown arriving. */
+export function cardView(shop, card, brief = false, before = null) {
+  if (shop.kind === 'points') return pointsView(shop, card, brief, before)
   const {stamps = 0, rewards = 0} = card
   const goal = Number(shop.goal)
-  const columns = goal <= 4 ? goal : goal <= 8 || goal === 12 ? 4 : 5
+  const columns = goal <= 5 ? goal : goal === 6 ? 3 : goal <= 8 || goal === 12 ? 4 : 5
   const grid = h('div', {className: 'stamps', 'aria-hidden': 'true'}, Array.from({length: goal}, (_, n) =>
-    h('span', {className: n < stamps ? 'stamp on' : 'stamp'},
-      n < stamps ? icon('tick') : n === goal - 1 ? icon('gift') : String(n + 1))))
+    h('span', {className: n < stamps ? before && n >= before.stamps ? 'stamp on fresh' : 'stamp on' : 'stamp'},
+      n < stamps ? seal() : n === goal - 1 ? icon('gift') : String(n + 1))))
   grid.style.setProperty('--columns', columns)
-  const node = h('article', {className: 'pass', 'aria-label': `${shop.name} loyalty card`},
-    h('div', {className: 'pass-head'}, shop.logo_tag && h('img', {src: logoUrl(shop), alt: ''}),
-      h('span', {}, shop.name)),
-    h('h2', {}, shop.reward, h('em', {}, `after ${goal} visits`)),
+  const node = h('article', {className: 'pass', 'aria-label': `${shop.name} loyalty card`}, engraving(shop.slug), passHead(shop),
+    h('h2', {className: long(shop.reward)}, shop.reward, h('em', {}, `after ${goal} visits`)),
     grid,
-    rewards > 0 && h('div', {className: 'ready'}, icon('gift'),
+    rewards > 0 && h('div', {className: before && rewards > before.rewards ? 'ready fresh' : 'ready'}, icon('gift'),
       rewards === 1 ? '1 reward ready to use' : `${rewards} rewards ready to use`),
     h('div', {className: 'balance'}, h('span', {}, `${stamps} of ${goal} stamps`),
       h('span', {}, card.code ? `Card ${card.code.slice(-4)}` : `${goal - stamps} to go`)))
@@ -232,15 +275,19 @@ export const points = count => `${count.toLocaleString()} ${count === 1 ? 'point
 export const dollars = cents => (cents / 100).toLocaleString(undefined, {style: 'currency', currency: 'USD'})
 
 /** A points card: the balance, then every reward and how far off it is. */
-function pointsView(shop, card, brief) {
+function pointsView(shop, card, brief, before) {
   const balance = card.points ?? 0
-  return paint(h('article', {className: 'pass', 'aria-label': `${shop.name} loyalty card`},
-    h('div', {className: 'pass-head'}, shop.logo_tag && h('img', {src: logoUrl(shop), alt: ''}), h('span', {}, shop.name)),
+  return paint(h('article', {className: 'pass', 'aria-label': `${shop.name} loyalty card`}, engraving(shop.slug), passHead(shop),
     h('h2', {}, card.points === undefined ? 'Earn points' : points(balance),
       h('em', {}, `${points(shop.points_per_dollar)} per $1`)),
     !brief && h('ul', {className: 'prizes'}, shop.prizes.map(prize => {
       const bar = h('i')
-      bar.style.width = `${Math.min(100, 100 * balance / prize.cost)}%`
+      const share = points => `${Math.min(100, 100 * points / prize.cost)}%`
+      bar.style.width = share(balance)
+      if (before) {
+        bar.className = 'fresh'
+        bar.style.setProperty('--from', share(before.points))
+      }
       return h('li', {className: balance >= prize.cost ? 'got' : ''}, h('span', {}, prize.name),
         h('span', {}, balance >= prize.cost ? 'Ready to use' : balance ? `${points(prize.cost - balance)} to go` : points(prize.cost)),
         h('div', {className: 'meter', 'aria-hidden': 'true'}, bar))

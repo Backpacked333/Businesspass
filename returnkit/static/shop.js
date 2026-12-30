@@ -39,15 +39,19 @@ async function start() {
   }
 }
 
+let last  // The card as last shown, so a new stamp can be seen landing.
+
 function render(data) {
   const {shop, card} = data
+  const before = card && last?.code === card.code ? last : null
+  last = card
   document.title = `${shop.name} loyalty card`
   paint(document.body, shop)
   shown = JSON.stringify(card)
-  if (card) return renderCard(shop, card)
-  if (shop.status === 'paused') return show(cardView(shop, {}), h('section', {className: 'panel'},
+  if (card) return renderCard(shop, card, before)
+  if (shop.status === 'paused') return show(ticket(cardView(shop, {}),
     h('h1', {}, 'Not taking new cards'), h('p', {}, `${shop.name}’s loyalty program is paused right now.`)), links(shop))
-  show(cardView(shop, {}), h('section', {className: 'panel'},
+  show(ticket(cardView(shop, {}),
     data.lost && h('p', {className: 'notice'},
       'The card on this phone no longer works, often because it was replaced. Ask at the counter, or start a new one.'),
     h('h1', {}, `Get your ${shop.name} card`),
@@ -69,6 +73,9 @@ function render(data) {
     link('I already have a card', openByCode)), links(shop))
 }
 
+/** The card with a stub joined to it along a torn edge. */
+const ticket = (card, ...stub) => h('div', {className: 'ticket'}, card, h('section', {className: 'panel stub'}, stub))
+
 function openByCode() {
   dialog('Open your card', form([
     field('Card code', 'code', {maxlength: '20', autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false', required: true},
@@ -82,16 +89,18 @@ function openByCode() {
   }))
 }
 
-function renderCard(shop, card) {
+function renderCard(shop, card, before) {
   const privateLink = `${location.origin}/s/${slug}#${card.code}`
-  show(cardView(shop, card), h('section', {className: 'panel center'},
+  const view = ticket(cardView(shop, card, false, before),
     h('h1', {}, 'Show this at checkout'),
     qrImage(card.qr, 'Your card’s QR code'),
     h('code', {className: 'code'}, spaced(card.code)),
     shop.status === 'paused' && h('p', {className: 'notice'},
       'This card is paused right now. Everything on it is safe.'),
     h('button', {className: 'secondary', type: 'button', onclick: () => save(shop, privateLink)}, icon('copy'), 'Save my card link'),
-    h('p', {className: 'fine'}, 'Keep the link private. Anyone who has it can use your card.')), links(shop))
+    h('p', {className: 'fine'}, 'Keep the link private. Anyone who has it can use your card.'))
+  view.lastChild.classList.add('center')
+  show(view, links(shop))
 }
 
 async function save(shop, privateLink) {

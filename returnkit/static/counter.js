@@ -61,7 +61,8 @@ function staffScreen() {
   if (!state.people.length) return show(panel(h('h1', {}, 'Add your team first'),
     h('p', {}, 'The shop owner can add staff and their PINs under Counter in the dashboard.'), primary('Check again', start)))
   show(panel(h('h1', {}, 'Who’s at the counter?'), h('div', {className: 'people'}, state.people.map(person =>
-    h('button', {className: 'secondary', type: 'button', onclick: () => pinScreen(person)}, person.name)))))
+    h('button', {className: 'secondary', type: 'button', onclick: () => pinScreen(person)},
+      h('span', {className: 'face', 'aria-hidden': 'true'}, [...person.name][0]), person.name)))))
 }
 
 function pinScreen(person) {
@@ -297,7 +298,8 @@ function doneScreen(title, text, result) {
   })
   const affordable = result.action === 'visit' && state.shop.kind === 'points'
     && state.shop.prizes.some(prize => prize.cost <= result.card.points)
-  show(cardView(state.shop, result.card, true), panel(h('h1', {className: 'done'}, icon('tick'), title), h('p', {}, text),
+  const before = result.action === 'visit' && !result.points ? {stamps: result.card.stamps - 1, rewards: result.card.rewards - result.earned} : null
+  show(cardView(state.shop, result.card, true, before), panel(h('h1', {className: 'done'}, icon('tick'), title), h('p', {}, text),
     primary('Scan next customer', () => scanScreen()),
     result.earned && h('button', {className: 'secondary', type: 'button', onclick: () => confirmReward(result.card)}, 'Use it now'),
     affordable && h('button', {className: 'secondary', type: 'button', onclick: () => amountScreen(result.card)}, 'Use a reward'),

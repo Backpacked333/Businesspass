@@ -1,6 +1,7 @@
 """QR images and the printable counter sign."""
 import io
 import unicodedata
+from math import cos, sin, tau
 
 from reportlab.graphics.barcode.qr import QrCodeWidget
 from reportlab.lib.pagesizes import A5, letter
@@ -13,7 +14,7 @@ from .config import ROOT
 from .db import Refused
 
 SIZES = {"letter": letter, "a5": A5}
-for _name in ("DejaVuSans", "DejaVuSans-Bold"):
+for _name in ("ReturnkitSign-Display", "ReturnkitSign-Text", "DejaVuSans", "DejaVuSans-Bold"):
     pdfmetrics.registerFont(TTFont(_name, ROOT / "service" / "fonts" / f"{_name}.ttf"))
 
 
@@ -43,14 +44,18 @@ def _luminance(color: str) -> float:
     return .2126 * r + .7152 * g + .0722 * b
 
 
+def _contrast(a: str, b: str) -> float:
+    dark, light = sorted((_luminance(a), _luminance(b)))
+    return (light + .05) / (dark + .05)
+
+
 def text_on(color: str) -> str:
-    """Black or white, whichever reads better. One of them always reaches 4.5:1."""
-    light = _luminance(color)
-    return "#ffffff" if 1.05 / (light + .05) >= (light + .05) / .05 else "#000000"
+    """White wherever it reads well, otherwise black. One of them always reaches 4.5:1."""
+    return "#ffffff" if _contrast("#ffffff", color) >= 4.5 else "#000000"
 
 
 def problem(shop: dict) -> str:
-    """Why a sign can't be printed, or an empty string. The font covers Latin, Greek and Cyrillic."""
+    """Why a sign can't be printed, or an empty string. The fonts cover Latin, Greek and Cyrillic."""
     words = shop["name"] + (shop["prizes"][0]["name"] if shop["kind"] == "points" else shop["reward"])
     glyphs = pdfmetrics.getFont("DejaVuSans-Bold").face.charToGlyph
     bad = [c for c in dict.fromkeys(words)
@@ -83,65 +88,121 @@ def _fit(text, font, size, width, max_lines):
         size -= 1
 
 
+def _font(text, bold):
+    """The house typeface, or DejaVu for a script it doesn't have, such as Greek or Cyrillic."""
+    name = "ReturnkitSign-Display" if bold else "ReturnkitSign-Text"
+    if all(ord(c) in pdfmetrics.getFont(name).face.charToGlyph for c in text):
+        return name
+    return "DejaVuSans-Bold" if bold else "DejaVuSans"
+
+
+def _engraving(page, slug, x, y, size):
+    """The shop's own woven pattern, the same one `engraving` in ui.js draws on its card."""
+    seed = 7
+    for c in slug:
+        seed = (seed * 31 + ord(c)) % 1000003
+    outer, inner, depth = 6 + seed % 13, 5 + seed // 13 % 9, 4 + seed // 117 % 7
+    rings = []
+    for n in range(14):
+        turn = tau * n / 14
+        rings.append((300, lambda a, t=turn: 40 + depth * cos(outer * a + t) + 1.5 * cos(2 * outer * a)))
+        rings.append((240, lambda a, t=turn: 19 + depth * cos(inner * a - t)))
+    scale = size / 100
+    for steps, radius in rings:
+        path = page.beginPath()
+        for step in range(steps):
+            angle = tau * step / steps
+            r = radius(angle) * scale
+            (path.lineTo if step else path.moveTo)(x + r * cos(angle), y - r * sin(angle))
+        path.close()
+        page.drawPath(path, stroke=1, fill=0)
+
+
 def sign_pdf(shop: dict, url: str, size: str = "letter") -> bytes:
+    """A tall ticket: the shop's color and reward above, a torn edge, then the code to scan."""
     if reason := problem(shop):
         raise Refused(422, "bad_sign", reason)
     width, height = SIZES[size]
     unit = width / 100
+    margin = 8 * unit
     out = io.BytesIO()
     page = Canvas(out, pagesize=(width, height), pageCompression=1)
     page.setTitle(f"{shop['name']} loyalty sign")
-    band = height * .34
-    page.setFillColorRGB(*_rgb(shop["color"]))
-    page.rect(0, height - band, width, band, stroke=0, fill=1)
+    seam = height * .47
+    ink = text_on(shop["color"])
+    accent = shop.get("accent") or ink
+    if _contrast(accent, shop["color"]) < 3:
+        accent = ink
 
-    def centered(text, y, font, points, max_lines, color):
-        points, lines = _fit(text, font, points, width - 16 * unit, max_lines)
+    page.setFillColorRGB(*_rgb(shop["color"]))
+    page.rect(0, seam, width, height - seam, stroke=0, fill=1)
+    page.saveState()
+    above = page.beginPath()
+    above.rect(0, seam, width, height - seam)
+    page.clipPath(above, stroke=0)
+    page.setStrokeColorRGB(*_rgb(ink))
+    page.setStrokeAlpha(.24)
+    page.setLineWidth(.42 * unit)
+    _engraving(page, url.rsplit("/", 1)[-1], width - 8 * unit, height - 10 * unit, 112 * unit)
+    page.restoreState()
+    page.setFillColorRGB(1, 1, 1)
+    for x in (0, width):
+        page.circle(x, seam, 3.2 * unit, stroke=0, fill=1)
+    page.setFillColorRGB(*_rgb(shop["color"]))
+    dots = 44
+    for n in range(dots + 1):
+        page.circle(6 * unit + n * (width - 12 * unit) / dots, seam - 1.1 * unit, .32 * unit, stroke=0, fill=1)
+
+    def block(text, x, room, points, max_lines, color, bold=True, top=None, bottom=None, leading=1.04):
+        """Set text from its top edge down, or from its bottom edge up. Returns the far edge."""
+        font = _font(text, bold)
+        points, lines = _fit(text, font, points, room, max_lines)
+        step = points * leading
+        first = top - points * .76 if top is not None else bottom + points * .22 + step * (len(lines) - 1)
         page.setFillColorRGB(*_rgb(color))
         page.setFont(font, points)
-        for line in lines:
-            y -= points
-            page.drawCentredString(width / 2, y, line)
-            y -= points * .22
-        return y
+        for n, line in enumerate(lines):
+            page.drawString(x, first - n * step, line)
+        return first - (len(lines) - 1) * step - points * .24 if top is not None else first + points * .76
 
-    ink = text_on(shop["color"])
-    y = height - 6 * unit
-    name = (shop["name"], "DejaVuSans-Bold", 8.4 * unit)
-    if shop.get("logo"):
-        side = 17 * unit
-        page.drawImage(ImageReader(io.BytesIO(shop["logo"])), (width - side) / 2, y - side,
-                       side, side, preserveAspectRatio=True, mask="auto")
-        y -= side + 2 * unit
-    else:
-        points, lines = _fit(*name, width - 16 * unit, 2)
-        y = height - band / 2 + len(lines) * points * .61
-    centered(name[0], y, name[1], name[2], 2, ink)
-
-    y = height - band - 4 * unit
     if shop["kind"] == "points":
-        first = shop["prizes"][0]
-        each = f"{shop['points_per_dollar']} point{'s' if shop['points_per_dollar'] > 1 else ''} per $1"
-        headline, detail = "Earn points when you buy", f"{each}. {first['name']} at {first['cost']:,} points"
+        prize = shop["prizes"][0]
+        rate = f"{shop['points_per_dollar']} point{'s' if shop['points_per_dollar'] > 1 else ''} per $1"
+        headline, detail = "Earn points", f"{rate}. {prize['name']} at {prize['cost']:,} points"
     else:
         headline, detail = shop["reward"], f"after {shop['goal']} visits"
-    y = centered(headline, y, "DejaVuSans-Bold", 7 * unit, 2, "#000000")
-    y = centered(detail, y - unit, "DejaVuSans", 4 * unit, 2, "#000000")
-    footer = 16 * unit
+    full = width - 2 * margin
+    y = block(detail, margin, full, 4.6 * unit, 2, accent, bottom=seam + 7 * unit, leading=1.2)
+    # Sized so the tallest headline still clears the shop's name.
+    points, most = (14.5 * unit, 2) if len(headline) <= 30 else (10 * unit, 3)
+    block(headline, margin, full, points, most, ink, bottom=y + 2.6 * unit, leading=.98)
+    top = height - margin
+    if shop.get("logo"):
+        side = 13 * unit
+        page.drawImage(ImageReader(io.BytesIO(shop["logo"])), margin, top - side, side, side,
+                       preserveAspectRatio=True, mask="auto")
+        block(shop["name"], margin + side + 3 * unit, full - side - 3 * unit, 4.8 * unit, 2, ink, top=top - 4 * unit)
+    else:
+        block(shop["name"], margin, full, 5.4 * unit, 2, ink, top=top)
+
     modules = _matrix(url)
     # Four clear modules on every side, or some phones won't pick it up.
-    cell = min(48 * unit / len(modules), (y - footer) / (len(modules) + 8))
+    foot = margin + 5 * unit
+    cell = min(48 * unit / len(modules), (seam - 2 * unit - foot) / (len(modules) + 8))
     side = cell * len(modules)
-    left, top = (width - side) / 2, (y + footer + side) / 2
+    left, code_top = max(margin, 4 * cell), (seam - 2 * unit + foot + side) / 2
     page.setFillColorRGB(0, 0, 0)
     for row_index, row in enumerate(modules):
         for column, dark in enumerate(row):
             if dark:  # The slight overlap avoids hairline gaps when printed.
-                page.rect(left + column * cell, top - (row_index + 1) * cell,
+                page.rect(left + column * cell, code_top - (row_index + 1) * cell,
                           cell * 1.02, cell * 1.02, stroke=0, fill=1)
-    centered("Scan with your phone’s camera to join", footer, "DejaVuSans-Bold", 3.4 * unit, 1, "#000000")
-    centered("No app to install. " + url.removeprefix("https://"), footer - 6.5 * unit,
-             "DejaVuSans", 2.4 * unit, 2, "#444444")
+    x = left + side + 4 * cell + unit
+    room = width - margin - x
+    y = block("Scan to get your card", x, room, 6.4 * unit, 4, "#14140f", top=code_top)
+    block("Point your phone’s camera at the code. It’s free, with no app to install.", x, room, 3 * unit, 7, "#4a4a44",
+          bold=False, top=y - 3 * unit, leading=1.35)
+    block(url.removeprefix("https://"), margin, full, 2.6 * unit, 2, "#4a4a44", bold=False, bottom=margin * .8, leading=1.3)
     page.showPage()
     page.save()
     return out.getvalue()
