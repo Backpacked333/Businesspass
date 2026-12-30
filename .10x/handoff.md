@@ -1,4 +1,4 @@
 # Handoff
-To Architect: approved spec is final for stage 1. Keep ledger rules, replace SQLite, in-memory sessions and hard-coded shops.
-To EM: sequence from database up. ADR-001 and ADR-002 are accepted.
-To SDE: work items 1-10 in order.
+To QA: run both suites (returnkit/README.md). Check real iPhone and Android cameras by hand; automation uses a fake camera feed.
+To Security: start at service/web.py `guard`, then auth.py `require_shop` and `staff_for`. Claims to test: a shop can never read or change another shop's data, and tokens never reach a server log.
+To DevOps: app.py exposes `app`. Settings are in service/config.py. Migrations run through manage.py, never at startup.
