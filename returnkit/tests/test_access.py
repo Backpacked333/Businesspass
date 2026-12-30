@@ -221,7 +221,7 @@ class Access(Case):
         self.assertEqual(web.get("/healthz"), {"ok": True})
 
     def test_production_settings_are_strict(self):
-        with patch.dict(os.environ, {"RETURNKIT_DEV": "1", "VERCEL": "1"}):
+        with patch.dict(os.environ, {"RETURNKIT_DEV": "1", "VERCEL": "1", "PGSSLMODE": "disable"}):
             self.assertFalse(config.dev())
             with self.assertRaises(RuntimeError):
                 config.secret()
@@ -238,6 +238,8 @@ class Access(Case):
                     self.assertIn(part, cookie)
                 self.assertIn("strict-transport-security", response.headers)
                 self.assertEqual(config.public_url(), "https://cards.example")
+                with patch.dict(os.environ, {"DATABASE_URL": "postgresql://u:p@db.example/x"}):
+                    self.assertIn("sslmode=require", config.database_url())
             finally:
                 os.environ.pop("RETURNKIT_SECRET"), os.environ.pop("RETURNKIT_URL")
 

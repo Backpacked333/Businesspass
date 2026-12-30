@@ -1,23 +1,20 @@
-# Wallet issuance for the local pilot
+# Apple and Google Wallet signing
 
-The pilot's web card and receipt ledger work without Apple or Google credentials. Optional signing creates a **snapshot** of a test membership. The web card and staff ledger remain authoritative. An old QR, Wallet balance or screenshot cannot establish that a reward is still available. Staff should look up the code at the correct shop and check the current earned balance.
+This is groundwork for stage 2. `service/wallet.py` signs a **snapshot** of a card. No page or route uses it yet, and passes don't update after they are saved. The web card stays the source of truth, so staff should always go by the balance the counter shows.
 
-No merchant accounts, signing keys, hosted endpoints or public deployments are included. Use test identities and synthetic members. Keep this demo bound to loopback. A different phone cannot reach a computer's localhost. For controlled testing, transfer the signed Apple file privately to a test device or open the Google link in an authorized test account. Avoid storing links in analytics or logs. A signed token is readable and contains the member ID.
+No signing keys or issuer accounts are included. A signed pass is readable and contains the card code, so treat it as private.
 
-## Try the offline checks
-
-From the project folder, inside a virtual environment, run the following.
+## Run the checks
 
 ```sh
-python3 -m pip install -r requirements-wallet.txt
-python3 -m unittest -v test_wallet
+python -m unittest tests.test_wallet
 ```
 
-The tests generate temporary local certificates and keys. They check the Apple archive, manifest, QR data, issuer separation, location handling, and the Google signature and claims. OpenSSL on PATH enables an independent check of the detached Apple signature. Test fixtures have no issuer authority. Acceptance by Apple or Google still needs a real merchant-authorized test.
+The tests make temporary certificates and keys. They check the Apple archive, its manifest and signature, the QR data, and the Google signature and claims. Only a real issuer account can show that Apple or Google accepts a pass.
 
 ## Configure each merchant separately
 
-Use the prefixes `RETURNKIT_JUNIPER_` and `RETURNKIT_FORMA_`. Append each suffix below to the relevant prefix. Example variable names include `RETURNKIT_JUNIPER_APPLE_P12` and `RETURNKIT_FORMA_GOOGLE_CLASS_ID`. File variables must contain absolute paths outside the repository. Restrict permissions to the local service user. Keep credentials out of source control, browser code, tickets and backups shared with others. Use separate merchant-controlled signing identities and plan certificate renewal and rotation before a real launch.
+Settings are read per shop. The prefix is `RETURNKIT_`, then the shop's web address in capitals with hyphens as underscores. The shop at `/s/corner-cafe` uses names such as `RETURNKIT_CORNER_CAFE_APPLE_P12`. File variables must contain absolute paths outside the repository. Restrict permissions to the local service user. Keep credentials out of source control, browser code, tickets and backups shared with others. Use separate merchant-controlled signing identities and plan certificate renewal and rotation before a real launch.
 
 ### Apple Wallet
 
@@ -46,13 +43,8 @@ Create the merchant's [issuer account](https://developers.google.com/wallet/reta
 
 The adapter signs a [Save to Google Wallet URL](https://developers.google.com/wallet/retail/loyalty-cards/web) locally. The user's browser contacts Google only when the link is opened. The class supplies the logo. The object includes a QR member code and stamp count at issue. Reopening that link cannot be relied on to update an existing object. The pilot has no authenticated [object update service](https://developers.google.com/wallet/reference/rest/v1/loyaltyobject), campaign delivery or Google location configuration.
 
-## Application interface
+## Use it from code
 
-After setting variables, restart the local server. `wallet.available("juniper")` returns independent booleans for each provider. Without a slug, each boolean means that at least one supported shop passes local checks. Only show Wallet actions after checking the specific shop. Filesystem and signing checks cannot verify external permissions, class approval, logo reachability or device acceptance.
+`wallet.available(slug)` returns whether each provider's files look usable for that shop. `wallet.issue_apple(card)` returns signed pass bytes, and `wallet.issue_google(card)` returns a save link. Both need `slug`, `name`, `member`, `stamps`, `goal`, `rewards`, `reward`, `visits` and `color`, and raise `WalletError` on invalid data or missing credentials.
 
-| Local route under `/api/{slug}/members/{code}/` | Result |
-| --- | --- |
-| `apple.pkpass` | `wallet.issue_apple(card)` returns signed pass bytes served as `application/vnd.apple.pkpass`. |
-| `google` | `wallet.issue_google(card)` returns a signed URL used in an HTTP 303 redirect. |
-
-Build the input dictionary from the server's store and member records. It needs `slug`, `name`, `member`, `stamps`, `goal`, `rewards`, `reward` and `visits`. The issuer functions raise `WalletError` on invalid data or missing credentials. A static QR is a lookup code and can be copied. Before handling real rewards, add member authentication, staff permissions, rate limits, auditable POS receipt verification, live balance updates, and revocation. Use the official Wallet badges and review current brand requirements before public distribution.
+Stage 2 still needs routes, live balance updates and the official Wallet badges. Before building it, confirm with Apple whether one pass certificate may cover many merchants.
