@@ -1,50 +1,76 @@
-# Apple and Google Wallet signing
+# Apple Wallet and Google Wallet
 
-This is groundwork for stage 2. `service/wallet.py` signs a **snapshot** of a card. No page or route uses it yet, and passes don't update after they are saved. The web card stays the source of truth, so staff should always go by the balance the counter shows.
+Customers can keep their card in their phone's own wallet. It has the shop's color, pattern, logo, stamps or points and QR code, and it updates after each scan. The web card keeps working either way.
 
-No signing keys or issuer accounts are included. A signed pass is readable and contains the card code, so treat it as private.
+Nothing shows to customers until all of these are true:
 
-## Run the checks
+- A connection to Apple or Google is working.
+- Wallet cards are turned on for the shop, from that shop's page.
+- The shop has an address, and a phone number or email. Apple requires contact details on every card.
+
+No real Apple or Google account has been used yet. Tests use temporary certificates and stand-in servers, so try both on real phones before you offer this to a shop.
+
+## Before you sell it: ask Apple
+
+One certificate can sign cards for every shop, or each shop can have its own. The app supports both. Apple's [program agreement](https://developer.apple.com/support/terms/apple-developer-program-license-agreement/) says a Pass Type ID may not be used to sign a third party's pass, and its [review guidelines](https://developer.apple.com/app-store/review/guidelines/) mention a certificate assigned to the brand's owner. Get a written answer through [Apple's developer support](https://developer.apple.com/contact/) first. A message you can send:
+
+> We run a loyalty card service for independent shops. Each shop has its own card design, and our service creates and updates the cards. We'd like to offer the cards in Apple Wallet as store card passes.
+>
+> 1. May we sign passes for many shops with one Pass Type ID that belongs to our developer account, if each shop has authorized us in writing and its name and contact details are on its passes?
+> 2. If not, must each shop enroll in the Apple Developer Program and own the Pass Type ID, or may we create a separate Pass Type ID for each shop in our own account?
+> 3. If a shop owns its Pass Type ID, may it give us a certificate made from a signing request that our server created, so that we sign and update passes for it?
+
+If Apple wants one per shop, connect each shop's own certificate from its page, under Wallet cards. Cards already saved stay with the certificate they were made with, so settle this before many are saved.
+
+Google's [terms](https://developers.google.com/wallet/generic/resources/terms-of-service) cover issuing for other businesses. Get each shop's authorization in writing.
+
+## Connect Apple
+
+You need an [Apple Developer Program](https://developer.apple.com/programs/) membership, $99 a year. You don't need a Mac.
+
+1. In `/admin`, under Phone wallets, choose Connect beside Apple Wallet and download the request file.
+2. On Apple's developer site, add a Pass Type ID that starts with `pass.`. Create a certificate for it and upload the request file.
+3. Download the certificate and add it in the same window.
+
+The certificate lasts about a year. `/admin` warns 30 days ahead. Renew the same way, with the same Pass Type ID. If it runs out, saved cards stay on phones but stop updating, and they catch up after you renew.
+
+## Connect Google
+
+An issuer account is free but needs Google's approval. Until then it runs in demo mode, and only test accounts can save cards.
+
+1. In the [Google Pay and Wallet Console](https://pay.google.com/business/console), turn on Google Wallet and copy the issuer ID. Request publishing access there.
+2. In Google Cloud, turn on the Google Wallet API. Create a service account and a JSON key for it.
+3. In the Wallet Console, add the service account's email as a user with Developer access.
+4. In `/admin`, choose Connect beside Google Wallet. Enter the issuer ID and add the JSON file. We check that it works before saving it. Then delete your copy of the file.
+
+## Add the official buttons
+
+Apple and Google both require their own button artwork, so it isn't included here. Make the repository private, add the files below and release. The page uses a plain button until they exist.
+
+| File | Where it comes from |
+| --- | --- |
+| `static/wallet/apple.svg` | [Apple's guidelines](https://developer.apple.com/wallet/add-to-apple-wallet-guidelines/), once you're a member |
+| `static/wallet/google.svg` | [Google's guidelines](https://developers.google.com/wallet/generic/resources/brand-guidelines), the English SVG |
+
+## How updates travel
+
+1. A stamp marks the customer's saved cards as due, in the same database transaction. It never waits for Apple or Google.
+2. The counter then asks the server to send what's due, without waiting for an answer.
+3. Every minute, Vercel calls `/api/cron/wallet` to send anything left.
+4. Failed sends are retried after 30 seconds, then less and less often, up to 12 times. The next visit starts again with the newest balance.
+
+For Apple, we tell the phone something changed and it downloads the new card. For Google, we replace the card on Google's side. Google shows at most three alerts per card a day, but the card itself always updates.
+
+## Good to know
+
+- Each phone decides if and when to show an update or suggest a card nearby. Neither can be promised to shops.
+- Replacing a lost card cancels its wallet card. The customer adds the new one from the new phone.
+- Turning Wallet off for a shop hides the buttons. Cards already saved keep updating.
+- Wallet cards carry the card code and no name or email. Anyone holding the phone can show the card, like a paper one.
+- Google doesn't tell us when someone removes a card, so the saved count can run a little high.
+
+## Test it
 
 ```sh
-python -m unittest tests.test_wallet
+python -W ignore -m unittest tests.test_wallet
 ```
-
-The tests make temporary certificates and keys. They check the Apple archive, its manifest and signature, the QR data, and the Google signature and claims. Only a real issuer account can show that Apple or Google accepts a pass.
-
-## Configure each merchant separately
-
-Settings are read per shop. The prefix is `TAPT_`, then the shop's web address in capitals with hyphens as underscores. The shop at `/s/corner-cafe` uses names such as `TAPT_CORNER_CAFE_APPLE_P12`. File variables must contain absolute paths outside the repository. Restrict permissions to the local service user. Keep credentials out of source control, browser code, tickets and backups shared with others. Use separate merchant-controlled signing identities and plan certificate renewal and rotation before a real launch.
-
-### Apple Wallet
-
-In the merchant's [Apple Developer account](https://developer.apple.com/help/account/capabilities/create-wallet-identifiers-and-certificates/), register a Pass Type ID and issue its pass signing certificate. Export the certificate with the matching private key as a password-protected PKCS#12 file. Obtain the corresponding WWDR intermediate from [Apple PKI](https://www.apple.com/certificateauthority/). Check which intermediate issued the certificate.
-
-| Suffix | Value |
-| --- | --- |
-| `APPLE_PASS_ID` | Exact registered identifier beginning with `pass.` |
-| `APPLE_P12` | Path to the merchant's PKCS#12 file |
-| `APPLE_PASSWORD_FILE` | Path to the password file. Omit only for an unencrypted test key. |
-| `APPLE_WWDR` | Path to the matching Apple WWDR intermediate certificate in DER or PEM format |
-| `APPLE_LOCATION` | Optional latitude and longitude separated by a comma, in that order, for a single approved shop location |
-
-The adapter checks that the configured intermediate signed the leaf certificate, checks dates, and derives the team ID from the certificate. This offline preflight does not independently validate Apple's full root chain or revocation status. Supply official issuer files. The [pass package](https://developer.apple.com/documentation/walletpasses/building-a-pass) includes an original icon, member QR, stamps, rewards and visit counts at issue. [Location relevance](https://developer.apple.com/documentation/WalletPasses/showing-a-pass-on-the-lock-screen) lets the device decide when to display the card. Delivery, timing and a precise radius cannot be promised. The app receives no walk-by event.
-
-To refresh a snapshot, download the new file and open it again in Wallet. The pass type and serial number remain stable for the same merchant and member. This pilot has no Wallet update service or push registration.
-
-### Google Wallet
-
-Create the merchant's [issuer account](https://developers.google.com/wallet/retail/loyalty-cards/getting-started/issuer-onboarding). Enable the Google Wallet API and [authorize a service account](https://developers.google.com/wallet/retail/loyalty-cards/getting-started/auth/rest) for that issuer. Configure the merchant's [LoyaltyClass](https://developers.google.com/wallet/reference/rest/v1/loyaltyclass) ahead of time, including the correct issuer name, program name and hosted program logo. Use a class approved for the intended audience. Demo issuers are restricted to permitted test accounts. Request publishing access before public issuance.
-
-| Suffix | Value |
-| --- | --- |
-| `GOOGLE_SERVICE_ACCOUNT` | Path to an authorized merchant service account JSON file with its private RSA key |
-| `GOOGLE_CLASS_ID` | Full existing class ID in the form `numericIssuerID.classSuffix` |
-
-The adapter signs a [Save to Google Wallet URL](https://developers.google.com/wallet/retail/loyalty-cards/web) locally. The user's browser contacts Google only when the link is opened. The class supplies the logo. The object includes a QR member code and stamp count at issue. Reopening that link cannot be relied on to update an existing object. The pilot has no authenticated [object update service](https://developers.google.com/wallet/reference/rest/v1/loyaltyobject), campaign delivery or Google location configuration.
-
-## Use it from code
-
-`wallet.available(slug)` returns whether each provider's files look usable for that shop. `wallet.issue_apple(card)` returns signed pass bytes, and `wallet.issue_google(card)` returns a save link. Both need `slug`, `name`, `member`, `stamps`, `goal`, `rewards`, `reward`, `visits` and `color`, and raise `WalletError` on invalid data or missing credentials.
-
-Stage 2 still needs routes, live balance updates and the official Wallet badges. Before building it, confirm with Apple whether one pass certificate may cover many merchants.

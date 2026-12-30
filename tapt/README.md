@@ -1,6 +1,6 @@
-# Tapt
+# Punch Pass
 
-Digital punch cards and points cards for local shops. Customers scan a sign and get a card on their phone, with no app to install. Staff scan the card to add a stamp, or type the sale total to add points. Owners see who comes back, and operators run every shop from one place.
+Digital punch cards and points cards for local shops. Customers scan a sign and get a card on their phone, with no app to install. Staff scan the card to add a stamp, or type the sale total to add points. Customers can also keep the card in Apple Wallet or Google Wallet, where it updates by itself. Owners see who comes back, and operators run every shop from one place.
 
 | Page | Who uses it |
 | --- | --- |
@@ -49,4 +49,8 @@ The browser tests scan real QR codes through a fake camera. They don't replace t
 - `migrations/`: numbered SQL files. `python manage.py migrate` applies new ones.
 - `tools/measure.py`: a separate tool that estimates whether a campaign made money. See [docs/MEASURE.md](docs/MEASURE.md).
 
-To launch or operate it, read [docs/RUNBOOK.md](docs/RUNBOOK.md). Wallet passes are planned next. See [docs/WALLET.md](docs/WALLET.md).
+- `service/wallet*.py`, `issuers.py`, `art.py`, `outbox.py` and `courier.py`: Apple Wallet and Google Wallet cards. See [docs/WALLET.md](docs/WALLET.md).
+
+The folder, database and settings still use the working name `tapt`. Customers never see it.
+
+To launch or operate it, read [docs/RUNBOOK.md](docs/RUNBOOK.md).

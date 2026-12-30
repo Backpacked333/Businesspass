@@ -1,5 +1,5 @@
 # Handoff
-To: DevOps and SRE. Wallet passed QA and security review. It has never met a real Apple or Google account.
+To: the owners. Wallet passed QA and security review. It has never met a real Apple or Google account.
 Runbook: `tapt/docs/RUNBOOK.md`. Wallet guide: `tapt/docs/WALLET.md`.
 
 Owners must decide or do:
