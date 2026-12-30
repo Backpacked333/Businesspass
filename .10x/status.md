@@ -1,7 +1,7 @@
 # Status
 Phase: Delivery Complete (Phase 6) for wallet. Not deployed: that needs the owners’ accounts and go-ahead.
 Specs approved 2026-12-30: live service, points, wallet. ADRs: 001 stack and hosting, 002 devices and ledger, 003 points, 004 wallet.
-Name: Punch Pass, chosen 2026-12-30. Internal names keep `tapt`. Name conflicts found, see handoff.
+Name: Punch Pass, chosen 2026-12-30. Internal names keep `tapt`. Confirmed after the owners saw the name conflicts, see handoff.
 
 ## Wallet tasks
 - [x] 1 Migration, queue and hooks

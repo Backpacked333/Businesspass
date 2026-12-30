@@ -3,6 +3,6 @@ To: the owners. Wallet passed QA and security review. It has never met a real Ap
 Runbook: `tapt/docs/RUNBOOK.md`. Wallet guide: `tapt/docs/WALLET.md`.
 
 Owners must decide or do:
-- **Name.** Punch Pass was chosen 2026-12-30, but PunchPass (punchpass.app) already sells digital loyalty cards to cafés and has an iPhone app, and Punchpass (punchpass.com) sells studio software. Settle this before printing, buying a domain or registering with Apple. Changing it is one setting, `TAPT_NAME`.
+- **Name.** Punch Pass was chosen 2026-12-30, but PunchPass (punchpass.app) already sells digital loyalty cards to cafés and has an iPhone app, and Punchpass (punchpass.com) sells studio software. The owners were told and chose to keep the name. Have a trademark lawyer check it before spending on print or ads. Changing it is one setting, `TAPT_NAME`.
 - **Apple's rules.** Send the question in `tapt/docs/WALLET.md` before selling wallet cards.
 - Domain, hosting accounts, Apple and Google accounts, official button artwork, making the repository private.
