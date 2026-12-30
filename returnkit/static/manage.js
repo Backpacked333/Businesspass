@@ -1,7 +1,7 @@
 // One shop: how it's doing, the counter, members and settings.
-import {$, api, ask, copy, dialog, failure, field, form, h, icon, link, primary, shareLink, show, signIn, tick,
+import {$, api, ask, copy, dialog, dollars, failure, field, form, h, icon, link, points, primary, shareLink, show, signIn, tick,
   toast} from './ui.js'
-import {brandFields, number, percent, preview, timezones} from './fields.js'
+import {brandFields, number, percent, preview, shopValues, timezones} from './fields.js'
 
 const slug = location.pathname.split('/')[2]
 const base = `/api/manage/${slug}`
@@ -62,6 +62,8 @@ function overview() {
       ['Repeat rate', percent(totals.repeaters, totals.visitors)], ['Rewards used', number(totals.redeemed)]]
       .map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value)))),
     h('p', {className: 'fine'}, 'Repeat rate is the share of visiting customers who have come back at least once.',
+      data.shop.kind === 'points' && ` ${dollars(totals.sales_cents)} in sales recorded with cards. ${number(totals.members_ready)} ${
+        totals.members_ready === 1 ? 'member has' : 'members have'} enough points for a reward.`,
       totals.rewards_ready > 0 && ` ${number(totals.rewards_ready)} earned ${totals.rewards_ready === 1 ? 'reward is' : 'rewards are'} waiting to be used.`),
     chart(daily), activity(recent)]
 }
@@ -116,15 +118,17 @@ function chart(daily) {
 }
 
 function activity(recent) {
-  const what = event => event.action === 'redeem' ? 'Reward used' : event.action === 'replace' ? 'Card replaced'
+  const what = event => event.action === 'redeem' ? event.prize ? `Used: ${event.prize}` : 'Reward used'
+    : event.points ? `${points(event.points)} added`
+    : event.action === 'replace' ? 'Card replaced'
     : event.earned ? 'Stamp added, reward earned' : 'Stamp added'
   return h('section', {}, h('h2', {}, 'Recent activity'), recent.length ? h('ul', {className: 'activity'}, recent.map(event =>
     h('li', {className: event.undone ? 'undone' : ''}, h('span', {}, what(event),
-      event.undone && h('span', {className: 'badge'}, 'Undone'), event.override && h('span', {className: 'badge warn'}, 'Extra stamp')),
-    h('small', {}, [`Card ${event.card}`, event.staff, event.receipt && `Receipt ${event.receipt}`,
+      event.undone && h('span', {className: 'badge'}, 'Undone'), event.override && h('span', {className: 'badge warn'}, data.shop.kind === 'points' ? 'Soon after another' : 'Extra stamp')),
+    h('small', {}, [`Card ${event.card}`, event.amount_cents && dollars(event.amount_cents), event.staff, event.receipt && `Receipt ${event.receipt}`,
       new Date(event.created_at).toLocaleString(undefined, {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
         timeZone: data.shop.timezone})].filter(Boolean).join(' · ')))))
-    : h('p', {}, 'Stamps and rewards show up here as they happen.'))
+    : h('p', {}, 'Visits and rewards show up here as they happen.'))
 }
 
 // --- counter ---------------------------------------------------------------------
@@ -143,14 +147,14 @@ function counter() {
       person.active && link('Change PIN', () => staffForm(person)),
       link(person.active ? 'Turn off' : 'Turn on', () => change(`/staff/${person.id}`, {active: !person.active},
         person.active ? `${person.name} is signed out and turned off` : `${person.name} can sign in again`)))))
-      : h('p', {}, 'Each person gets their own PIN, so you can see who added a stamp.')),
+      : h('p', {}, 'Each person gets their own PIN, so you can see who did what.')),
     h('section', {}, h('div', {className: 'title'}, h('h2', {}, 'Counter devices'),
       h('button', {className: 'secondary', type: 'button', onclick: addDevice}, 'Add a device')),
     devices.length ? devices.map(device => h('div', {className: 'row'}, h('div', {}, h('strong', {}, device.label),
       h('small', {}, `Added ${new Date(device.created_at).toLocaleDateString()}`)), link('Remove', async () => {
-      if (await ask(`Remove ${device.label}?`, 'It can’t add stamps or use rewards until you set it up again.', 'Remove device'))
+      if (await ask(`Remove ${device.label}?`, 'It stops working right away, until you set it up again.', 'Remove device'))
         change(`/devices/${device.id}/revoke`, {}, `${device.label} is removed`)
-    }))) : h('p', {}, 'Use any phone or tablet with a camera. Only devices you add here can stamp cards.')),
+    }))) : h('p', {}, 'Use any phone or tablet with a camera. Only devices you add here can work with cards.')),
   ]
 }
 
@@ -183,7 +187,7 @@ function members() {
   const find = async ({email}) => {
     const found = (await api(`${base}/members/find`, {email})).members
     results.replaceChildren(...found.length ? found.map(member => h('div', {className: 'row'},
-      h('div', {}, h('strong', {}, member.name || 'No name given'), h('small', {}, `${member.visits} visits, ${member.rewards} rewards ready`)),
+      h('div', {}, h('strong', {}, member.name || 'No name given'), h('small', {}, data.shop.kind === 'points' ? `${member.visits} visits, ${points(member.points)}` : `${member.visits} visits, ${member.rewards} rewards ready`)),
       link('Erase details', async () => {
         if (!await ask('Erase this person’s details?', 'Their name, email and marketing choice are removed for good. The card keeps working.', 'Erase details')) return
         await change(`/members/${member.id}/erase`, {}, 'Details erased')
@@ -202,10 +206,10 @@ function settings() {
   const {shop} = data
   const url = (label, name, placeholder) => field(label, name, {type: 'url', value: shop[name], maxlength: '300', placeholder})
   const node = form([
-    brandFields(shop),
+    brandFields(shop, data.totals.members > 0),
     h('fieldset', {}, h('legend', {}, 'Rules'),
-      field('Minutes between stamps', 'wait_minutes', {type: 'number', value: String(shop.wait_minutes), min: '0', max: '1440', required: true, inputmode: 'numeric'},
-        'Staff are warned if they stamp the same card sooner. Use 0 for no wait.'),
+      field('Minutes between visits', 'wait_minutes', {type: 'number', value: String(shop.wait_minutes), min: '0', max: '1440', required: true, inputmode: 'numeric'},
+        'Staff are warned if the same card is used again sooner. Use 0 for no wait.'),
       tick('Ask for a receipt number each time', 'require_receipt', shop.require_receipt, 'Each number can be used once.'),
       timezones(shop.timezone)),
     h('fieldset', {}, h('legend', {}, 'Links on the customer page'), url('Menu', 'menu_url', 'https://'),
@@ -213,8 +217,8 @@ function settings() {
       h('div', {className: 'pair'}, field('Extra link label', 'link_label', {value: shop.link_label, maxlength: '30', placeholder: 'Book a table'}),
         url('Extra link address', 'link_url', 'https://'))),
     primary('Save changes'),
-  ], async values => {
-    const result = await api(`${base}/settings`, {...values, goal: Number(values.goal), wait_minutes: Number(values.wait_minutes),
+  ], async (values, form) => {
+    const result = await api(`${base}/settings`, {...shopValues(values, form), wait_minutes: Number(values.wait_minutes),
       require_receipt: 'require_receipt' in values})
     data.shop = result.shop
     toast('Saved')

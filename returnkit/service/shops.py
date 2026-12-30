@@ -1,4 +1,4 @@
-"""Shop settings, branding and logos."""
+"""Shop settings, rewards, branding and logos."""
 import hashlib
 import io
 import re
@@ -8,8 +8,9 @@ from urllib.parse import urlsplit
 from PIL import Image, ImageOps
 
 from .db import Refused, one
+from .ledger import prizes
 
-BRAND = ("name", "goal", "reward", "color", "accent", "menu_url", "review_url",
+BRAND = ("name", "kind", "goal", "reward", "points_per_dollar", "color", "accent", "menu_url", "review_url",
          "instagram_url", "link_label", "link_url")
 PUBLIC = ("slug", "status", "logo_tag") + BRAND
 SETTINGS = BRAND + ("timezone", "wait_minutes", "require_receipt")
@@ -17,12 +18,12 @@ LOGO_BYTES = 2 * 1024 * 1024
 RESERVED = {"admin", "api", "counter", "login", "manage", "pair", "static", "welcome"}
 
 
-def public(shop: dict) -> dict:
-    return {key: shop[key] for key in PUBLIC}
+def public(db, shop: dict) -> dict:
+    return {key: shop[key] for key in PUBLIC} | {"prizes": prizes(db, shop["id"])}
 
 
-def settings(shop: dict) -> dict:
-    return {key: shop[key] for key in PUBLIC[:3] + SETTINGS}
+def settings(db, shop: dict) -> dict:
+    return {key: shop[key] for key in PUBLIC[:3] + SETTINGS} | {"prizes": prizes(db, shop["id"])}
 
 
 def by_slug(db, slug: str) -> dict:
@@ -69,24 +70,60 @@ def https(url: str) -> str:
     return url
 
 
+def _save_prizes(db, shop_id: int, wanted: list):
+    """Make the list match. Dropped rewards are switched off, because past events refer to them."""
+    kept = []
+    for prize in wanted:
+        name = " ".join(prize["name"].split())
+        if not name or not name.isprintable():
+            raise Refused(422, "missing", "Give every reward a name.")
+        row = prize.get("id") and one(db, """UPDATE prizes SET name=%s, cost=%s
+            WHERE id=%s AND shop_id=%s AND active RETURNING id""", (name, prize["cost"], prize["id"], shop_id))
+        row = row or one(db, "INSERT INTO prizes(shop_id, name, cost) VALUES (%s,%s,%s) RETURNING id",
+                         (shop_id, name, prize["cost"]))
+        kept.append(row["id"])
+    db.execute("UPDATE prizes SET active=false WHERE shop_id=%s AND active AND NOT id = ANY(%s)", (shop_id, kept))
+
+
+def _complete(shop: dict, offered: list):
+    """Each kind needs something to earn."""
+    if shop["kind"] == "points" and not offered:
+        raise Refused(422, "missing", "Add at least one reward.")
+    if shop["kind"] == "punch" and not (shop.get("goal") and shop.get("reward")):
+        raise Refused(422, "missing", "Enter the reward and how many stamps it takes.")
+
+
 def create(db, slug: str, data: dict) -> dict:
     if slug in RESERVED or not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,38}[a-z0-9]", slug):
         raise Refused(422, "bad_slug", "Use 3 to 40 lowercase letters, digits or hyphens for the web address.")
-    data = clean(db, data)
+    data = {"kind": "punch", **clean(db, data)}
+    _complete(data, data.get("prizes"))
+    if data["kind"] == "points":
+        data.setdefault("wait_minutes", 0)  # Each entry already needs a typed total.
     fields = [key for key in SETTINGS if key in data]
     shop = one(db, f"""INSERT INTO shops(slug, {', '.join(fields)})
         VALUES (%s{', %s' * len(fields)}) ON CONFLICT (slug) DO NOTHING RETURNING *""",
                [slug] + [data[key] for key in fields])
     if not shop:
         raise Refused(409, "slug_taken", "Another shop already uses that web address.")
+    _save_prizes(db, shop["id"], data.get("prizes", []))
     return shop
 
 
 def update(db, shop_id: int, data: dict) -> dict:
     data = clean(db, data)
-    fields = [key for key in SETTINGS if key in data]
-    return one(db, f"UPDATE shops SET {', '.join(f'{key}=%s' for key in fields)} WHERE id=%s RETURNING *",
-               [data[key] for key in fields] + [shop_id])
+    # Locking the row makes a customer who is joining right now wait, so none can slip in mid-switch.
+    shop = one(db, "SELECT * FROM shops WHERE id=%s FOR UPDATE", (shop_id,))
+    if data.get("kind", shop["kind"]) != shop["kind"] and one(
+            db, "SELECT 1 FROM members WHERE shop_id=%s LIMIT 1", (shop_id,)):
+        raise Refused(409, "kind_locked", "Customers already have cards here, so the card type can’t change.")
+    _complete({**shop, **data}, data["prizes"] if "prizes" in data else prizes(db, shop_id))
+    if fields := [key for key in SETTINGS if key in data]:
+        shop = one(db, f"UPDATE shops SET {', '.join(f'{key}=%s' for key in fields)} WHERE id=%s RETURNING *",
+                   [data[key] for key in fields] + [shop_id])
+    if "prizes" in data:
+        _save_prizes(db, shop_id, data["prizes"])
+    return shop
 
 
 def clean_logo(raw: bytes) -> bytes:

@@ -1,7 +1,7 @@
 // All shops at a glance. Operators can also create shops and manage who signs in.
 import {$, api, ask, dialog, failure, field, form, h, icon, link, paint, primary, shareLink, show, signIn,
   toast} from './ui.js'
-import {brandFields, number, percent, preview, timezones} from './fields.js'
+import {brandFields, number, percent, preview, shopValues, timezones} from './fields.js'
 
 const signOut = async () => {
   await api('/api/logout', {}).catch(() => {})
@@ -116,14 +116,14 @@ function people(accounts) {
 const slugify = name => name.normalize('NFKD').replace(/[^\w\s-]/g, '').trim().toLowerCase().replace(/[\s_-]+/g, '-').slice(0, 40).replace(/-$/, '')
 
 function newShop() {
-  const shop = {slug: '', name: '', goal: 8, reward: '', color: '#153821', accent: '#def893', logo_tag: '',
+  const shop = {slug: '', name: '', kind: 'punch', goal: 8, reward: '', points_per_dollar: 1, prizes: [], color: '#153821', accent: '#def893', logo_tag: '',
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone}
   let typed = false
   const address = field('Web address', 'slug', {required: true, minlength: '3', maxlength: '40', pattern: '[a-z0-9][a-z0-9\\-]*[a-z0-9]',
     autocapitalize: 'none', spellcheck: 'false', title: 'Lowercase letters, digits and hyphens'},
   `Customers see ${location.host}/s/ and then this. It can’t change after the sign is printed.`)
-  const node = form([brandFields(shop), address, timezones(shop.timezone), primary('Add shop')], async values => {
-    const {slug} = await api('/api/admin/shops', {...values, goal: Number(values.goal)})
+  const node = form([brandFields(shop), address, timezones(shop.timezone), primary('Add shop')], async (values, form) => {
+    const {slug} = await api('/api/admin/shops', shopValues(values, form))
     location.assign(`/manage/${slug}#shop`)
   })
   node.elements.slug.addEventListener('input', () => { typed = true })

@@ -67,6 +67,7 @@ class Pin(Body):
 class Stamp(Code):
     key: str = Key
     receipt: str = Field("", max_length=64)
+    amount: str = Field("", max_length=12)
     override: bool = False
     scanned: bool = False
 
@@ -74,6 +75,8 @@ class Stamp(Code):
 class Redeem(Code):
     key: str = Key
     receipt: str = Field("", max_length=64)
+    prize_id: int | None = Field(None, ge=1, le=2**62)
+    cost: int | None = Field(None, ge=1, le=100_000)
 
 
 class Undo(Body):
@@ -90,9 +93,18 @@ class Replace(Body):
     key: str = Key
 
 
+class Prize(Body):
+    id: int | None = Field(None, ge=1, le=2**62)
+    name: str = Field(min_length=1, max_length=60)
+    cost: int = Field(ge=1, le=100_000)
+
+
 class Settings(Body):
     name: str | None = Field(None, max_length=60)
+    kind: Literal["punch", "points"] | None = None
     goal: int | None = Field(None, ge=2, le=20)
+    points_per_dollar: int | None = Field(None, ge=1, le=100)
+    prizes: list[Prize] | None = Field(None, max_length=10)
     reward: str | None = Field(None, max_length=60)
     color: str | None = Field(None, max_length=7)
     accent: str | None = Field(None, max_length=7)
@@ -112,8 +124,6 @@ class Settings(Body):
 class NewShop(Settings):
     slug: str = Field(max_length=40)
     name: str = Field(max_length=60)
-    goal: int = Field(ge=2, le=20)
-    reward: str = Field(max_length=60)
 
 
 class Status(Body):
@@ -246,10 +256,10 @@ def create_app() -> FastAPI:
         give_cookie(response, "rk_card", member["code"], CARD_DAYS * 86400,
                     f"/api/shops/{shop['slug']}", samesite="lax")
 
-    def show_card(response, shop, member):
+    def show_card(db, response, shop, member):
         card_cookie(response, shop, member)
-        return {"shop": shops.public(shop), "card": {**ledger.card(member, shop["goal"]),
-                                                     "qr": sign.qr_svg(member["code"])}}
+        return {"shop": shops.public(db, shop), "card": {**ledger.card(member, shop),
+                                                         "qr": sign.qr_svg(member["code"])}}
 
     @app.get("/api/shops/{slug}")
     def shop_page(request: Request, response: Response, slug: str):
@@ -258,11 +268,11 @@ def create_app() -> FastAPI:
             shop = shops.by_slug(db, slug)
             if code:
                 try:
-                    return show_card(response, shop, ledger.find(db, shop["id"], code))
+                    return show_card(db, response, shop, ledger.find(db, shop["id"], code))
                 except Refused:
                     drop_cookie(response, "rk_card", f"/api/shops/{slug}")
-                    return {"shop": shops.public(shop), "card": None, "lost": True}
-        return {"shop": shops.public(shop), "card": None}
+                    return {"shop": shops.public(db, shop), "card": None, "lost": True}
+            return {"shop": shops.public(db, shop), "card": None}
 
     @app.post("/api/shops/{slug}/join")
     def join(request: Request, response: Response, slug: str, data: Join):
@@ -276,10 +286,10 @@ def create_app() -> FastAPI:
             shop = shops.by_slug(db, slug)
             if code := request.cookies.get("rk_card"):
                 try:
-                    return show_card(response, shop, ledger.find(db, shop["id"], code))
+                    return show_card(db, response, shop, ledger.find(db, shop["id"], code))
                 except Refused:
                     pass
-            return show_card(response, shop, ledger.join(db, shop, name, email, data.marketing))
+            return show_card(db, response, shop, ledger.join(db, shop, name, email, data.marketing))
 
     @app.post("/api/shops/{slug}/open")
     def open_card(request: Request, response: Response, slug: str, data: Code):
@@ -287,7 +297,7 @@ def create_app() -> FastAPI:
         auth.throttle(f"open:{client_ip(request)}", 60, 10)
         with tx() as db:
             shop = shops.by_slug(db, slug)
-            return show_card(response, shop, ledger.find(db, shop["id"], data.code))
+            return show_card(db, response, shop, ledger.find(db, shop["id"], data.code))
 
     @app.get("/api/shops/{slug}/logo")
     def logo(slug: str):
@@ -304,6 +314,10 @@ def create_app() -> FastAPI:
         who = auth.staff_for(db, request.cookies.get("rk_device"), request.cookies.get("rk_staff"))
         return who, ledger.Actor(who["shop_id"], who["id"], who["device_id"])
 
+    def counter_shop(db, shop_id) -> dict:
+        shop = one(db, "SELECT * FROM shops WHERE id=%s", (shop_id,))
+        return {**shops.public(db, shop), "require_receipt": shop["require_receipt"]}
+
     @app.post("/api/counter/pair")
     def pair(request: Request, response: Response, data: Token):
         auth.throttle(f"pair:{client_ip(request)}", 20, 10)
@@ -317,14 +331,13 @@ def create_app() -> FastAPI:
     def counter(request: Request):
         with tx() as db:
             device = auth.device_for(db, request.cookies.get("rk_device"))
-            shop = one(db, "SELECT * FROM shops WHERE id=%s", (device["shop_id"],))
             try:
                 who = auth.staff_for(db, request.cookies.get("rk_device"), request.cookies.get("rk_staff"))
             except Refused:
                 who = None
-            return {"shop": {**shops.public(shop), "require_receipt": shop["require_receipt"]},
+            return {"shop": counter_shop(db, device["shop_id"]),
                     "device": device["label"], "staff": who and who["name"], "undo_seconds": ledger.UNDO_SECONDS,
-                    "people": auth.staff_list(db, shop["id"], active_only=True)}
+                    "people": auth.staff_list(db, device["shop_id"], active_only=True)}
 
     @app.post("/api/counter/login")
     def counter_login(request: Request, response: Response, data: Pin):
@@ -343,19 +356,23 @@ def create_app() -> FastAPI:
     def stamp(request: Request, data: Stamp):
         with tx() as db:
             _, actor = at_counter(request, db)
-            return ledger.stamp(db, actor, data.code, data.key, data.receipt, data.override, data.scanned)
+            result = ledger.stamp(db, actor, data.code, data.key, data.receipt, data.override, data.scanned,
+                                  data.amount)
+            # The shop comes along each time, so an owner's change shows at the counter with the next scan.
+            return {**result, "shop": counter_shop(db, actor.shop_id)}
 
     @app.post("/api/counter/redeem")
     def redeem(request: Request, data: Redeem):
         with tx() as db:
             _, actor = at_counter(request, db)
-            return ledger.redeem(db, actor, data.code, data.key, data.receipt)
+            result = ledger.redeem(db, actor, data.code, data.key, data.receipt, data.prize_id, data.cost)
+            return {**result, "shop": counter_shop(db, actor.shop_id)}
 
     @app.post("/api/counter/undo")
     def undo(request: Request, data: Undo):
         with tx() as db:
             _, actor = at_counter(request, db)
-            return ledger.undo(db, actor, data.event_id, data.key)
+            return {**ledger.undo(db, actor, data.event_id, data.key), "shop": counter_shop(db, actor.shop_id)}
 
     @app.post("/api/counter/find")
     def counter_find(request: Request, data: Email):
@@ -377,7 +394,7 @@ def create_app() -> FastAPI:
 
     def find_members(shop_id: int, email: str) -> list:
         with tx() as db:
-            return rows(db, """SELECT id, name, visits, rewards, joined_at FROM members
+            return rows(db, """SELECT id, name, visits, rewards, points, joined_at FROM members
                 WHERE shop_id=%s AND lower(email)=%s AND email <> '' ORDER BY visits DESC, id LIMIT 5""",
                         (shop_id, auth.clean_email(email)))
 
@@ -509,7 +526,7 @@ def create_app() -> FastAPI:
     def manage(request: Request, slug: str):
         with tx() as db:
             account, shop = auth.require_shop(db, token_of(request), slug)
-            return {"account": account, "shop": shops.settings(shop), "url": f"{base_url(request)}/s/{slug}",
+            return {"account": account, "shop": shops.settings(db, shop), "url": f"{base_url(request)}/s/{slug}",
                     "totals": reports.totals(db, shop["id"]),
                     "daily": reports.daily(db, shop["id"], shop["timezone"]),
                     "recent": reports.recent(db, shop["id"]),
@@ -526,7 +543,7 @@ def create_app() -> FastAPI:
                 raise Refused(422, "missing", "Nothing to save.")
             shop = shops.update(db, shop["id"], given)
             auth.audit(db, "settings changed", ", ".join(sorted(given)), shop["id"], account["id"])
-            return {"shop": shops.settings(shop)}
+            return {"shop": shops.settings(db, shop)}
 
     @app.post("/api/manage/{slug}/logo")
     async def upload_logo(request: Request, slug: str):
@@ -549,6 +566,7 @@ def create_app() -> FastAPI:
     def sign_file(request: Request, slug: str, size: Literal["letter", "a5"] = "letter"):
         with tx() as db:
             _, shop = auth.require_shop(db, token_of(request), slug)
+            shop["prizes"] = ledger.prizes(db, shop["id"])
         return Response(sign.sign_pdf(shop, f"{base_url(request)}/s/{slug}", size), media_type="application/pdf",
                         headers={"Content-Disposition": f'attachment; filename="{slug}-sign-{size}.pdf"'})
 

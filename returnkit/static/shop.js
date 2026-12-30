@@ -44,9 +44,9 @@ function render(data) {
   paint(document.body, shop)
   shown = JSON.stringify(card)
   if (card) return renderCard(shop, card)
-  if (shop.status === 'paused') return show(cardView(shop, {stamps: 0, rewards: 0}), h('section', {className: 'panel'},
+  if (shop.status === 'paused') return show(cardView(shop, {}), h('section', {className: 'panel'},
     h('h1', {}, 'Not taking new cards'), h('p', {}, `${shop.name}’s loyalty program is paused right now.`)), links(shop))
-  show(cardView(shop, {stamps: 0, rewards: 0}), h('section', {className: 'panel'},
+  show(cardView(shop, {}), h('section', {className: 'panel'},
     data.lost && h('p', {className: 'notice'},
       'The card on this phone no longer works, often because it was replaced. Ask at the counter, or start a new one.'),
     h('h1', {}, `Get your ${shop.name} card`),
@@ -62,7 +62,7 @@ function render(data) {
       render(await api(`${url}/join`, {name: values.name, email: values.email, marketing: 'marketing' in values}))
       watch()
     }),
-    h('p', {className: 'fine'}, 'By joining you agree to keep a stamp card with this shop. ',
+    h('p', {className: 'fine'}, 'By joining you agree to keep a loyalty card with this shop. ',
       h('a', {href: '/privacy'}, 'What we store')),
     link('I already have a card', openByCode)), links(shop))
 }
@@ -87,7 +87,7 @@ function renderCard(shop, card) {
     qrImage(card.qr, 'Your card’s QR code'),
     h('code', {className: 'code'}, spaced(card.code)),
     shop.status === 'paused' && h('p', {className: 'notice'},
-      'Stamps are paused right now. Your card and rewards are safe.'),
+      'This card is paused right now. Everything on it is safe.'),
     h('button', {className: 'secondary', type: 'button', onclick: () => save(shop, privateLink)}, icon('copy'), 'Save my card link'),
     h('p', {className: 'fine'}, 'Keep the link private. Anyone who has it can use your card.')), links(shop))
 }

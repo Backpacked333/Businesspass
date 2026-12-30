@@ -15,6 +15,10 @@ def totals(db, shop_id: int) -> dict:
         (SELECT count(*) FROM members WHERE shop_id=%(s)s AND visits >= 2)::int AS repeaters,
         (SELECT coalesce(sum(visits), 0) FROM members WHERE shop_id=%(s)s)::int AS visits,
         (SELECT coalesce(sum(rewards), 0) FROM members WHERE shop_id=%(s)s)::int AS rewards_ready,
+        (SELECT coalesce(sum(amount_cents), 0) FROM events e
+            WHERE e.shop_id=%(s)s AND action='visit' AND {LIVE})::bigint AS sales_cents,
+        (SELECT count(*) FROM members WHERE shop_id=%(s)s AND points >= (
+            SELECT min(cost) FROM prizes WHERE shop_id=%(s)s AND active))::int AS members_ready,
         (SELECT count(*) FROM events e WHERE e.shop_id=%(s)s AND action='redeem' AND {LIVE})::int AS redeemed
         """, {"s": shop_id})
     return result
@@ -37,7 +41,7 @@ def daily(db, shop_id: int, timezone: str, days: int = 30) -> list:
 
 def recent(db, shop_id: int, limit: int = 20) -> list:
     return rows(db, """
-        SELECT e.id, e.action, e.receipt, e.override, e.rewards_delta > 0 AND e.action='visit' AS earned,
+        SELECT e.id, e.action, e.receipt, e.override, e.points_delta AS points, e.amount_cents, e.prize_name AS prize, e.rewards_delta > 0 AND e.action='visit' AS earned,
                e.created_at, right(m.code, 4) AS card, coalesce(s.name, '') AS staff,
                EXISTS (SELECT 1 FROM events u WHERE u.undoes = e.id) AS undone
         FROM events e JOIN members m ON m.id = e.member_id LEFT JOIN staff s ON s.id = e.staff_id
@@ -47,7 +51,7 @@ def recent(db, shop_id: int, limit: int = 20) -> list:
 def all_shops(db, account: dict) -> list:
     """Every shop for an operator, or only the shops granted to an owner."""
     return rows(db, f"""
-        SELECT s.slug, s.name, s.status, s.color, s.accent, s.logo_tag, s.created_at,
+        SELECT s.slug, s.name, s.status, s.kind, s.color, s.accent, s.logo_tag, s.created_at,
                coalesce(m.members, 0) AS members, coalesce(m.visitors, 0) AS visitors,
                coalesce(m.repeaters, 0) AS repeaters, coalesce(v.week, 0) AS visits_7,
                coalesce(v.month, 0) AS visits_30, coalesce(v.redeemed, 0) AS redeemed_30, v.last_visit,

@@ -123,7 +123,8 @@ class Shops(Case):
         till.undo(till.stamp(bo)["event_id"])
         page = web.get("/api/manage/juniper")
         self.assertEqual(page["totals"], {"members": 2, "visitors": 1, "repeaters": 1, "visits": 2,
-                                          "rewards_ready": 0, "redeemed": 1})
+                                          "rewards_ready": 0, "redeemed": 1,
+                                          "sales_cents": 0, "members_ready": 0})
         self.assertEqual((len(page["daily"]), page["daily"][-1]["visits"]), (30, 2))
         self.assertEqual([(e["action"], e["undone"]) for e in page["recent"]],
                          [("visit", True), ("redeem", False), ("visit", False), ("visit", False)])

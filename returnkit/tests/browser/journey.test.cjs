@@ -24,7 +24,7 @@ test('a new shop goes from sign-up to its first redeemed reward', {timeout: 9000
   await press(office, 'Add a shop')
   await office.getByRole('textbox', {name: 'Shop name'}).fill('Juniper Coffee')
   assert.equal(await office.getByLabel('Web address').inputValue(), 'juniper-coffee')
-  await office.getByLabel('Reward').fill('Free coffee')
+  await office.getByRole('textbox', {name: 'Reward'}).fill('Free coffee')
   await office.getByLabel('Stamps needed').fill('2')
   await office.getByText('after 2 visits').waitFor()
   await press(office, 'Add shop')
@@ -88,7 +88,7 @@ test('a new shop goes from sign-up to its first redeemed reward', {timeout: 9000
   await press(office, 'Pause shop')
   await row.getByText('Paused').waitFor()
   await customer.reload()
-  await customer.getByText('Stamps are paused right now').waitFor()
+  await customer.getByText('This card is paused right now').waitFor()
   const late = await open('/s/juniper-coffee', kit.phone)
   await sees(late, 'Not taking new cards')
 

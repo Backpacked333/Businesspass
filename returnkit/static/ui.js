@@ -49,6 +49,7 @@ const ICONS = {
   tick: 'm5 12 5 5L19.5 7',
   gift: 'M4 11h16v10H4zM2.5 7h19v4h-19zM12 7v14M12 7S10.500 2.500 7.500 3 7 7 12 7Zm0 0s1.500-4.500 4.500-4S17 7 12 7Z',
   copy: 'M9 9h12v12H9zM5 15H3V3h12v2',
+  cross: 'M5 5l14 14M19 5 5 19',
   back: 'M22 12H3m7-7-7 7 7 7',
 }
 
@@ -95,7 +96,7 @@ export function tick(label, name, checked = false, hint = '') {
 }
 
 const FIELD_FOR = {bad_email: 'email', email_used: 'email', bad_slug: 'slug', slug_taken: 'slug', weak_password: 'password',
-  bad_pin: 'pin', weak_pin: 'pin', need_code: 'code', bad_code: 'code', receipt_needed: 'receipt', receipt_used: 'receipt',
+  bad_pin: 'pin', weak_pin: 'pin', need_code: 'code', bad_code: 'code', bad_amount: 'amount', too_small: 'amount', receipt_needed: 'receipt', receipt_used: 'receipt',
   bad_timezone: 'timezone'}
 
 /** A form that blocks double submits and shows failures next to its button. */
@@ -206,8 +207,9 @@ export function paint(node, shop) {
 export const logoUrl = shop => `/api/shops/${shop.slug}/logo?v=${shop.logo_tag}`
 
 /** The stamp card, used on the customer's phone, at the counter and in previews. */
-export function cardView(shop, card) {
-  const {stamps, rewards} = card
+export function cardView(shop, card, brief = false) {
+  if (shop.kind === 'points') return pointsView(shop, card, brief)
+  const {stamps = 0, rewards = 0} = card
   const goal = Number(shop.goal)
   const columns = goal <= 4 ? goal : goal <= 8 || goal === 12 ? 4 : 5
   const grid = h('div', {className: 'stamps', 'aria-hidden': 'true'}, Array.from({length: goal}, (_, n) =>
@@ -224,6 +226,26 @@ export function cardView(shop, card) {
     h('div', {className: 'balance'}, h('span', {}, `${stamps} of ${goal} stamps`),
       h('span', {}, card.code ? `Card ${card.code.slice(-4)}` : `${goal - stamps} to go`)))
   return paint(node, shop)
+}
+
+export const points = count => `${count.toLocaleString()} ${count === 1 ? 'point' : 'points'}`
+export const dollars = cents => (cents / 100).toLocaleString(undefined, {style: 'currency', currency: 'USD'})
+
+/** A points card: the balance, then every reward and how far off it is. */
+function pointsView(shop, card, brief) {
+  const balance = card.points ?? 0
+  return paint(h('article', {className: 'pass', 'aria-label': `${shop.name} loyalty card`},
+    h('div', {className: 'pass-head'}, shop.logo_tag && h('img', {src: logoUrl(shop), alt: ''}), h('span', {}, shop.name)),
+    h('h2', {}, card.points === undefined ? 'Earn points' : points(balance),
+      h('em', {}, `${points(shop.points_per_dollar)} per $1`)),
+    !brief && h('ul', {className: 'prizes'}, shop.prizes.map(prize => {
+      const bar = h('i')
+      bar.style.width = `${Math.min(100, 100 * balance / prize.cost)}%`
+      return h('li', {className: balance >= prize.cost ? 'got' : ''}, h('span', {}, prize.name),
+        h('span', {}, balance >= prize.cost ? 'Ready to use' : balance ? `${points(prize.cost - balance)} to go` : points(prize.cost)),
+        h('div', {className: 'meter', 'aria-hidden': 'true'}, bar))
+    })),
+    card.code && h('div', {className: 'balance'}, h('span', {}, `Card ${card.code.slice(-4)}`))), shop)
 }
 
 export const spaced = code => code.replace(/(.{4})(?=.)/g, '$1 ')

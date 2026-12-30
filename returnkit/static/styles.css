@@ -75,6 +75,12 @@ main[aria-busy] { opacity: .6; transition: opacity .15s .25s }
 .ready { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 18px; padding: 12px; border-radius: 12px; background: var(--accent); color: var(--on-accent); font-weight: 650 }
 .balance { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; margin-top: 18px; font-size: .9375rem }
 
+.prizes { list-style: none; display: grid; gap: 14px }
+.prizes li { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px }
+.prizes .got { font-weight: 650 }
+.meter { grid-column: 1 / -1; height: 8px; border-radius: 9px; border: 1px solid; overflow: hidden }
+.meter i { display: block; height: 100%; background: var(--accent) }
+
 /* Customer */
 .qr { width: min(100%, 250px); aspect-ratio: 1; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 4px; justify-self: center; margin-inline: auto }
 .qr img { display: block; width: 100%; height: 100% }
@@ -107,6 +113,18 @@ summary:hover { color: var(--button) }
 summary::before { content: "+"; font-weight: 400; font-size: 1.375rem; line-height: 1; width: .8em; text-align: center }
 [open] > summary::before { content: "–" }
 summary::-webkit-details-marker { display: none }
+
+.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px }
+.choices label { display: flex; gap: 12px; padding: 14px; border: 1px solid var(--edge); border-radius: 12px; background: var(--white); cursor: pointer }
+.choices label:has(:checked) { border-color: var(--button); box-shadow: inset 0 0 0 1px var(--button) }
+.choices input { width: 20px; height: 20px; min-height: 0; flex: none; margin: 1px 0 0; accent-color: var(--button) }
+fieldset fieldset + fieldset { margin-top: 0 }
+.prize-list { display: grid; gap: 12px }
+.prize { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 110px) 44px; gap: 10px; align-items: end }
+.remove { display: grid; place-items: center; min-height: 48px }
+.prize-list + .link { justify-self: start }
+.use { display: grid; gap: 10px; margin-top: 8px }
+.use .secondary { justify-content: space-between }
 
 /* Counter */
 .quiet { font-size: 1.25rem }

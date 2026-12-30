@@ -33,11 +33,13 @@ DEMO = [
                  "accent": "#def893"}, "juniper.png"),
     ("forma", {"name": "Forma Studio", "goal": 4, "reward": "Guest pass", "color": "#39234e",
                "accent": "#ffd7ad"}, None),
+    ("corner", {"name": "Corner Market", "kind": "points", "color": "#7a2f1d", "accent": "#ffe0b8",
+                "prizes": [{"name": "Free coffee", "cost": 50}, {"name": "Free lunch", "cost": 120}]}, None),
 ]
 
 
 def demo():
-    """Two fictional shops with a staff PIN of 4826, for trying the service locally."""
+    """Three fictional shops with a staff PIN of 4826, for trying the service locally."""
     if not config.dev():
         sys.exit("Demo shops are for local use. Set RETURNKIT_DEV=1.")
     with db.tx() as conn:

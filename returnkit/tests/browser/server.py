@@ -23,6 +23,14 @@ with db.tx() as conn:
     conn.execute("INSERT INTO staff(shop_id, name, pin_hash) VALUES (%s,'Sam',%s)",
                  (shop["id"], auth.check_pin("4826")))
     ready["pair"] = [auth.pair_link(conn, shop["id"], f"Till {n}") for n in range(8)]
+    market = shops.create(conn, "corner", {"name": "Corner Market", "kind": "points", "color": "#7a2f1d",
+        "accent": "#ffe0b8", "prizes": [{"name": "Free coffee", "cost": 50}, {"name": "Free lunch", "cost": 120}]})
+    grocer = auth.create_account(conn, "grocer@example.com", "Gus", "owner")
+    conn.execute("INSERT INTO account_shops VALUES (%s,%s)", (grocer["id"], market["id"]))
+    ready["grocer"] = auth.welcome_link(conn, grocer["id"])
+    conn.execute("INSERT INTO staff(shop_id, name, pin_hash) VALUES (%s,'Sam',%s)",
+                 (market["id"], auth.check_pin("4826")))
+    ready["market"] = [auth.pair_link(conn, market["id"], f"Till {n}") for n in range(2)]
     # Three weeks of history, so the dashboard has something to draw.
     for n in range(40):
         member = ledger.join(conn, shop, name=f"Member {n}")

@@ -102,8 +102,14 @@ def sign_pdf(shop: dict, url: str, size: str = "letter") -> bytes:
     centered(name[0], y, name[1], name[2], 2, ink)
 
     y = height - band - 4 * unit
-    y = centered(shop["reward"], y, "DejaVuSans-Bold", 7 * unit, 2, "#000000")
-    y = centered(f"after {shop['goal']} visits", y - unit, "DejaVuSans", 4 * unit, 1, "#000000")
+    if shop["kind"] == "points":
+        first = shop["prizes"][0]
+        each = f"{shop['points_per_dollar']} point{'s' if shop['points_per_dollar'] > 1 else ''} per $1"
+        headline, detail = "Earn points when you buy", f"{each}. {first['name']} at {first['cost']:,} points"
+    else:
+        headline, detail = shop["reward"], f"after {shop['goal']} visits"
+    y = centered(headline, y, "DejaVuSans-Bold", 7 * unit, 2, "#000000")
+    y = centered(detail, y - unit, "DejaVuSans", 4 * unit, 2, "#000000")
     footer = 16 * unit
     modules = _matrix(url)
     # Four clear modules on every side, or some phones won't pick it up.

@@ -87,7 +87,7 @@ kit.join = async (slug = 'forma', options = kit.phone) => {
 
 /** A paired counter with Sam signed in. */
 kit.till = async (browser, options = {}) => {
-  const page = await kit.open(`/pair#${kit.ready.pair.pop()}`, {...kit.phone, ...options}, browser)
+  const page = await kit.open(`/pair#${(options.links ?? kit.ready.pair).pop()}`, {...kit.phone, ...options}, browser)
   await page.getByRole('button', {name: 'Set up this device'}).click()
   await kit.pin(page)
   return page
@@ -109,15 +109,15 @@ kit.type = async (page, code) => {
 kit.sees = (page, name, role = 'heading') => page.getByRole(role, {name}).waitFor()
 kit.press = (page, name) => page.getByRole('button', {name, exact: typeof name === 'string'}).click()
 
-kit.owner = async (options = {}) => {
-  const page = await kit.open(`/welcome#${kit.ready.owner}`, options)
+kit.owner = async (who = 'owner', shop = 'Forma Studio') => {
+  const page = await kit.open(`/welcome#${kit.ready[who]}`)
   await page.getByLabel('New password').fill(PASSWORD)
   await kit.press(page, 'Save and continue')
   await page.waitForURL('**/login')
-  await page.getByLabel('Email').fill('owner@example.com')
+  await page.getByLabel('Email').fill(`${who}@example.com`)
   await page.getByLabel('Password').fill(PASSWORD)
   await kit.press(page, 'Sign in')
-  await kit.sees(page, 'Forma Studio')
+  await kit.sees(page, shop)
   return page
 }
 

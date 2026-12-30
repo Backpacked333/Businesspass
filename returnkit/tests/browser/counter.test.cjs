@@ -90,7 +90,7 @@ test('other QR codes are refused and the code can be typed', {timeout: 60000}, a
   await press(office, 'Close')
   await office.getByRole('link', {name: 'Shop', exact: true}).click()
   await office.getByLabel('Ask for a receipt number').check()
-  await office.getByLabel('Minutes between stamps').fill('0')
+  await office.getByLabel('Minutes between visits').fill('0')
   await press(office, 'Save changes')
   await office.getByText('Saved', {exact: true}).waitFor()
   await till.reload()
@@ -107,6 +107,24 @@ test('other QR codes are refused and the code can be typed', {timeout: 60000}, a
   await till.getByLabel('Receipt number').fill('A2')
   await press(till, 'Add stamp')
   await sees(till, 'Stamp added')
+
+  // A reward refused for its receipt stays a reward, and must not become a stamp.
+  for (const receipt of ['B1', 'B2']) {
+    await press(till, 'Scan next customer')
+    await type(till, second.code)
+    await till.getByLabel('Receipt number').fill(receipt)
+    await press(till, 'Add stamp')
+    await sees(till, receipt === 'B1' ? 'Stamp added' : 'Reward earned')
+  }
+  await press(till, 'Use it now')
+  await till.getByLabel('Receipt number').fill('A1')
+  await press(till, 'Yes, use it now')
+  await till.getByText('already used here').waitFor()
+  await sees(till, 'Use 1 Guest pass?')
+  await till.getByLabel('Receipt number').fill('B3')
+  await press(till, 'Yes, use it now')
+  await sees(till, 'Give them: Guest pass')
+  await till.getByText('0 of 3 stamps').waitFor()
 
   // Removing the device ends its access at once.
   await office.getByRole('link', {name: 'Counter', exact: true}).click()

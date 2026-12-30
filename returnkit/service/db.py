@@ -84,5 +84,7 @@ def migrate(url: str | None = None) -> list[str]:
 
 
 def current(db) -> bool:
+    if not one(db, "SELECT to_regclass('schema_migrations') AS found")["found"]:
+        return False
     done = {row["name"] for row in rows(db, "SELECT name FROM schema_migrations")}
     return all(file.name in done for file in available_migrations())

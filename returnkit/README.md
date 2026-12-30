@@ -1,6 +1,6 @@
 # Returnkit
 
-Digital stamp cards for local shops. Customers scan a sign and get a card on their phone, with no app to install. Staff scan the card to add a stamp. Owners see who comes back, and operators run every shop from one place.
+Digital punch cards and points cards for local shops. Customers scan a sign and get a card on their phone, with no app to install. Staff scan the card to add a stamp, or type the sale total to add points. Owners see who comes back, and operators run every shop from one place.
 
 | Page | Who uses it |
 | --- | --- |
@@ -26,7 +26,7 @@ python manage.py create-operator you@example.com
 uvicorn app:app --reload
 ```
 
-`demo` adds two made-up shops and prints their links. The staff PIN in both is 4826. `create-operator` prints a link for setting your password and authenticator app. Phones can't reach `127.0.0.1`, and browsers allow the camera only over HTTPS or on the same computer.
+`demo` adds three made-up shops, one with points, and prints their links. The staff PIN is 4826. `create-operator` prints a link for setting your password and authenticator app. Phones can't reach `127.0.0.1`, and browsers allow the camera only over HTTPS or on the same computer.
 
 ## Test it
 

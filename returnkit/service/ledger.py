@@ -1,4 +1,4 @@
-"""Stamps, rewards, undo and card replacement.
+"""Stamps, points, rewards, undo and card replacement.
 
 Each function must run inside one transaction. It locks the member row first,
 so two tills acting on the same card take turns.
@@ -9,10 +9,12 @@ from dataclasses import dataclass
 
 from psycopg.errors import UniqueViolation
 
-from .db import Refused, one
+from .db import Refused, one, rows
 
 CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 CODE = re.compile(r"[A-HJ-NP-Z2-9]{12}")
+AMOUNT = re.compile(r"\$? ?([0-9]{1,5})(?:\.([0-9]{1,2}))?")
+MAX_CENTS = 1_000_000
 UNDO_SECONDS = 60
 UNDO_GRACE = 10  # Covers the trip from the button press to the server.
 
@@ -37,9 +39,26 @@ def new_code() -> str:
     return "".join(secrets.choice(CHARS) for _ in range(12))
 
 
-def card(row: dict, goal: int) -> dict:
-    return {"code": row["code"], "name": row["name"], "goal": goal,
-            "stamps": min(row["stamps"], goal), "rewards": row["rewards"], "visits": row["visits"]}
+def card(row: dict, shop: dict) -> dict:
+    """What a customer or staff member sees. Only the fields the shop's kind uses."""
+    result = {"code": row["code"], "name": row["name"], "visits": row["visits"]}
+    if shop["kind"] == "points":
+        return result | {"points": row["points"]}
+    return result | {"goal": shop["goal"], "stamps": min(row["stamps"], shop["goal"]), "rewards": row["rewards"]}
+
+
+def prizes(db, shop_id: int) -> list:
+    """The rewards on offer at a points shop, cheapest first."""
+    return rows(db, "SELECT id, name, cost FROM prizes WHERE shop_id=%s AND active ORDER BY cost, id", (shop_id,))
+
+
+def clean_amount(value: str) -> int:
+    """A typed sale total in cents."""
+    match = AMOUNT.fullmatch(value.strip())
+    cents = int(match[1]) * 100 + int((match[2] or "").ljust(2, "0")) if match else 0
+    if not 0 < cents <= MAX_CENTS:
+        raise Refused(422, "bad_amount", "Enter the sale total, such as 12.50.")
+    return cents
 
 
 def join(db, shop: dict, name: str = "", email: str = "", marketing: bool = False) -> dict:
@@ -66,7 +85,7 @@ def require_active(shop: dict):
 
 
 def _shop(db, shop_id):
-    return one(db, "SELECT id, name, status, goal, reward, wait_minutes, require_receipt "
+    return one(db, "SELECT id, name, status, kind, goal, reward, points_per_dollar, wait_minutes, require_receipt "
                    "FROM shops WHERE id=%s", (shop_id,))
 
 
@@ -79,31 +98,34 @@ def _replay(db, actor, key, action, member_id):
 
 
 def _result(shop, member, event, **extra):
-    after = {**member, **{k: event[f"{k}_after"] for k in ("stamps", "rewards", "visits")}}
+    after = {**member, **{k: event[f"{k}_after"] for k in ("stamps", "rewards", "visits", "points")}}
     return {"action": event["action"], "event_id": event["id"], "receipt": event["receipt"],
             "earned": event["action"] == "visit" and event["rewards_delta"] > 0,
-            "card": card(after, shop["goal"]), **extra}
+            "points": event["points_delta"], "prize": event["prize_name"], "card": card(after, shop), **extra}
 
 
 def _record(db, actor, member, action, key, receipt=None, override=False, undoes=None,
-            stamps=0, rewards=0, visits=0):
+            stamps=0, rewards=0, visits=0, points=0, amount=None, prize=None):
     """Append the event, then move the balance. The caller holds the row lock."""
     try:
         event = one(db, """INSERT INTO events(shop_id, member_id, action, key, undoes, staff_id,
                 device_id, receipt, override, stamps_delta, rewards_delta, visits_delta,
-                stamps_after, rewards_after, visits_after)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
+                points_delta, stamps_after, rewards_after, visits_after, points_after, amount_cents,
+                prize_id, prize_name)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
                     (actor.shop_id, member["id"], action, key, undoes, actor.staff_id,
-                     actor.device_id, receipt, override, stamps, rewards, visits,
-                     member["stamps"] + stamps, member["rewards"] + rewards, member["visits"] + visits))
+                     actor.device_id, receipt, override, stamps, rewards, visits, points,
+                     member["stamps"] + stamps, member["rewards"] + rewards, member["visits"] + visits,
+                     member["points"] + points, amount, prize and prize["id"], prize and prize["name"]))
     except UniqueViolation:
         raise Refused(409, "key_reused", "That request was already used. Scan the card again.") from None
     if receipt and not one(db, """INSERT INTO receipts(shop_id, receipt, event_id) VALUES (%s,%s,%s)
                                   ON CONFLICT DO NOTHING RETURNING event_id""",
                            (actor.shop_id, receipt, event["id"])):
         raise Refused(409, "receipt_used", "That receipt number was already used here.")
-    db.execute("UPDATE members SET stamps=%s, rewards=%s, visits=%s WHERE id=%s",
-               (event["stamps_after"], event["rewards_after"], event["visits_after"], member["id"]))
+    db.execute("UPDATE members SET stamps=%s, rewards=%s, visits=%s, points=%s WHERE id=%s",
+               (event["stamps_after"], event["rewards_after"], event["visits_after"], event["points_after"],
+                member["id"]))
     return event
 
 
@@ -125,17 +147,25 @@ def _locked(db, actor, code):
 
 
 def stamp(db, actor: Actor, code: str, key: str, receipt: str | None = None,
-          override: bool = False, scanned: bool = False) -> dict:
-    """Add one stamp. A fresh scan stops to ask when staff have a choice to make."""
+          override: bool = False, scanned: bool = False, amount: str | None = None) -> dict:
+    """Add one stamp, or points for a sale. A fresh scan stops when staff have something to decide."""
     member = _locked(db, actor, code)
     shop = _shop(db, actor.shop_id)
     if done := _replay(db, actor, key, "visit", member["id"]):
         return _result(shop, member, done, replayed=True)
     require_active(shop)
+    by_points = shop["kind"] == "points"
+    if scanned and by_points:
+        return {"ask": "amount", "card": card(member, shop)}
     if scanned and member["rewards"]:
-        return {"ask": "reward", "card": card(member, shop["goal"])}
+        return {"ask": "reward", "card": card(member, shop)}
     if scanned and shop["require_receipt"]:
-        return {"ask": "receipt", "card": card(member, shop["goal"])}
+        return {"ask": "receipt", "card": card(member, shop)}
+    if by_points:
+        cents = clean_amount(amount or "")
+        points = cents * shop["points_per_dollar"] // 100
+        if not points:
+            raise Refused(422, "too_small", "That sale is too small to earn a point.")
     receipt = _receipt(shop, receipt)
     if shop["wait_minutes"] and not override:
         recent = one(db, f"""SELECT floor(extract(epoch FROM now() - e.created_at) / 60)::int AS ago
@@ -146,7 +176,10 @@ def stamp(db, actor: Actor, code: str, key: str, receipt: str | None = None,
             ago = recent["ago"]
             when = "less than a minute" if ago < 1 else f"{ago} minute{'' if ago == 1 else 's'}"
             raise Refused(409, "too_soon", f"This card was stamped {when} ago.",
-                          card=card(member, shop["goal"]))
+                          card=card(member, shop))
+    if by_points:
+        return _result(shop, member, _record(db, actor, member, "visit", key, receipt, override,
+                                             visits=1, points=points, amount=cents))
     # A goal lowered below the current count pays out one reward on the next stamp.
     earned = member["stamps"] + 1 >= shop["goal"]
     event = _record(db, actor, member, "visit", key, receipt, override,
@@ -154,15 +187,28 @@ def stamp(db, actor: Actor, code: str, key: str, receipt: str | None = None,
     return _result(shop, member, event)
 
 
-def redeem(db, actor: Actor, code: str, key: str, receipt: str | None = None) -> dict:
+def redeem(db, actor: Actor, code: str, key: str, receipt: str | None = None,
+           prize_id: int | None = None, cost: int | None = None) -> dict:
+    """Use a reward. A points reward must still cost what staff saw on screen."""
     member = _locked(db, actor, code)
     shop = _shop(db, actor.shop_id)
     if done := _replay(db, actor, key, "redeem", member["id"]):
         return _result(shop, member, done, replayed=True)
     require_active(shop)
+    if shop["kind"] == "points":
+        offered = prizes(db, shop["id"])
+        prize = next((p for p in offered if p["id"] == prize_id and p["cost"] == cost), None)
+        if not prize:
+            raise Refused(409, "prize_changed", "The shop just changed its rewards. Choose again.",
+                          card=card(member, shop), prizes=offered)
+        if member["points"] < prize["cost"]:
+            raise Refused(409, "no_reward", f"This card needs {prize['cost'] - member['points']} more points.",
+                          card=card(member, shop))
+        event = _record(db, actor, member, "redeem", key, _receipt(shop, receipt), points=-prize["cost"], prize=prize)
+        return _result(shop, member, event)
     if member["rewards"] < 1:
         raise Refused(409, "no_reward", "This card has no reward to use.",
-                      card=card(member, shop["goal"]))
+                      card=card(member, shop))
     event = _record(db, actor, member, "redeem", key, _receipt(shop, receipt), rewards=-1)
     return _result(shop, member, event)
 
@@ -186,7 +232,7 @@ def undo(db, actor: Actor, event_id: int, key: str) -> dict:
         raise Refused(409, "undo_expired", "The one-minute undo has passed.")
     event = _record(db, actor, member, "undo", key, undoes=target["id"],
                     stamps=-target["stamps_delta"], rewards=-target["rewards_delta"],
-                    visits=-target["visits_delta"])
+                    visits=-target["visits_delta"], points=-target["points_delta"])
     db.execute("DELETE FROM receipts WHERE shop_id=%s AND event_id=%s", (actor.shop_id, target["id"]))
     return _result(shop, member, event)
 

@@ -1,6 +1,6 @@
 // The shop's counter: pair the device, choose who is working, then scan.
 import {$, api, ApiError, ask, cardView, failure, field, form, h, icon, link, newKey, paint, primary, qrImage, show,
-  spaced} from './ui.js'
+  points, spaced} from './ui.js'
 
 const PENDING = 'pending'  // An action whose reply never arrived. Survives a reload.
 let state, stream, looping = false, undoTimer
@@ -39,7 +39,7 @@ const panel = (...children) => h('section', {className: 'panel'}, children)
 
 function pairScreen(token) {
   show(panel(h('h1', {}, 'Use this device at the counter?'),
-    h('p', {}, 'It will be able to add stamps and use rewards once a staff member enters their PIN.'),
+    h('p', {}, 'Once a staff member enters their PIN, it can add visits and use rewards.'),
     form([primary('Set up this device')], async () => {
       await api('/api/counter/pair', {token})
       await start()
@@ -53,7 +53,7 @@ function unpairedScreen() {
 }
 
 function pausedScreen() {
-  show(panel(h('h1', {}, 'Loyalty program paused'), h('p', {}, 'Stamps and rewards are off for now. Cards keep their balance.'),
+  show(panel(h('h1', {}, 'Loyalty program paused'), h('p', {}, 'Cards keep their balance and can’t be used for now.'),
     primary('Check again', start)))
 }
 
@@ -88,7 +88,7 @@ function scanScreen(message = '') {
     h('details', {}, h('summary', {}, 'Type the code instead'), form([
       field('Card code', 'code', {maxlength: '20', autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false', required: true}),
       primary('Continue'),
-    ], ({code}) => visit(code))),
+    ], ({code}) => visit({code}, {}, true))),
     link('Customer lost their card', findScreen)))
   camera(video, status)
 }
@@ -132,7 +132,7 @@ async function camera(video, status) {
         if (code) {
           stopCamera()
           navigator.vibrate?.(60)
-          return visit(code, true)
+          return visit({code}, {}, true)
         }
         if (rejected !== found.data) {
           rejected = found.data
@@ -158,9 +158,9 @@ function cardCode(text) {
 
 // --- actions ---------------------------------------------------------------------
 
-/** Send an action once. The same key is reused until the server has answered. */
-async function act(path, body) {
-  const action = {path, body: {key: newKey(), ...body}}
+/** Send an action once. The same key is reused until the server has answered. `about` is what the screen showed. */
+async function act(path, body, about = {}) {
+  const action = {path, body: {key: newKey(), ...body}, about}
   pending.set(action)
   busy()
   try {
@@ -187,44 +187,52 @@ function busy() {
   main.querySelectorAll('button').forEach(button => { button.disabled = true })
 }
 
-async function visit(code, scanned = true, extra = {}) {
-  try {
-    settle(await act('/api/counter/stamp', {code, scanned, ...extra}), code)
-  } catch (problem) {
-    refused(problem, code, extra)
-  }
-}
+/** `extra` is what staff added: a receipt, a sale total, or going ahead despite a warning. */
+const visit = (card, extra = {}, scanned = false) =>
+  send('/api/counter/stamp', {code: card.code, scanned, ...extra}, {card, extra})
 
-async function useReward(code, receipt = '') {
+const useReward = (card, prize, receipt = '') =>
+  send('/api/counter/redeem', {code: card.code, receipt, prize_id: prize?.id, cost: prize?.cost}, {card, prize, redeeming: true})
+
+async function send(path, body, about) {
   try {
-    settle(await act('/api/counter/redeem', {code, receipt}), code)
+    settle(await act(path, body, about), body.code)
   } catch (problem) {
-    refused(problem, code, {receipt})
+    refused(problem, about)
   }
 }
 
 function settle(result, code) {
   $('main').removeAttribute('aria-busy')
   if (!result) return
+  if (result.shop) state.shop = result.shop
+  if (result.ask === 'amount') return amountScreen(result.card)
   if (result.ask === 'reward') return rewardScreen(result.card)
   if (result.ask === 'receipt') return receiptScreen(result.card)
   if (result.action === 'undo') return doneScreen('Undone', 'The card is back to how it was.', result)
-  if (result.action === 'redeem') return doneScreen(`Give them: ${state.shop.reward}`, 'The reward is used and off the card.', result)
+  if (result.action === 'redeem') return doneScreen(`Give them: ${result.prize ?? state.shop.reward}`, 'The reward is used and off the card.', result)
+  if (result.action === 'visit' && result.points) return doneScreen(`${points(result.points)} added`, `They have ${points(result.card.points)}.`, result)
   if (result.earned) return doneScreen('Reward earned', `That’s stamp ${result.card.goal}. They’ve earned: ${state.shop.reward}.`, result)
   if (result.action === 'visit') return doneScreen('Stamp added', `${result.card.goal - result.card.stamps} to go.`, result)
   if (result.action === 'replace') return replacedScreen(result)
   scanScreen(`Card ${code?.slice(-4) ?? ''} updated.`)
 }
 
-function refused(problem, code, extra = {}) {
+function refused(problem, {card: seen, extra = {}, prize, redeeming} = {}) {
   $('main').removeAttribute('aria-busy')
   if (!(problem instanceof ApiError)) throw problem
+  const latest = problem.data.card ?? seen
   const card = problem.data.card && cardView(state.shop, problem.data.card)
-  if (problem.code === 'too_soon') return show(card, panel(h('h1', {}, 'Already stamped'), h('p', {}, problem.message),
+  if (problem.code === 'too_soon') return show(card, panel(h('h1', {}, state.shop.kind === 'points' ? 'Already used just now' : 'Already stamped'), h('p', {}, problem.message),
     primary('Scan next customer', () => scanScreen()),
-    link('Add another stamp anyway', () => visit(code, false, {...extra, override: true}))))
-  if (problem.code === 'receipt_needed' || problem.code === 'receipt_used')
-    return receiptScreen(problem.data.card ?? {code}, problem.message, extra)
+    link(state.shop.kind === 'points' ? 'Add the points anyway' : 'Add another stamp anyway', () => visit(latest, {...extra, override: true}))))
+  if (problem.code === 'prize_changed') state.shop.prizes = problem.data.prizes
+  const receipt = ['receipt_needed', 'receipt_used'].includes(problem.code)
+  if (receipt) state.shop.require_receipt = true
+  if (receipt && redeeming) return confirmReward(latest, prize, problem.message)  // Never turn a reward into a stamp.
+  if (['prize_changed', 'bad_amount', 'too_small'].includes(problem.code) || receipt && extra.amount)
+    return amountScreen(latest, problem.message, extra)
+  if (receipt) return receiptScreen(latest, problem.message, extra)
   show(card, panel(h('h1', {}, problem.code === 'no_card' ? 'Card not found' : 'That didn’t work'),
     h('p', {}, problem.message), primary('Scan again', () => scanScreen())))
 }
@@ -233,16 +241,40 @@ function rewardScreen(card) {
   show(cardView(state.shop, card), panel(h('h1', {}, `Reward ready: ${state.shop.reward}`),
     primary('Use the reward', () => confirmReward(card)),
     h('button', {className: 'secondary', type: 'button', onclick: () => state.shop.require_receipt
-      ? receiptScreen(card) : visit(card.code, false)}, 'Add a stamp instead'),
+      ? receiptScreen(card) : visit(card)}, 'Add a stamp instead'),
     link('Cancel', () => scanScreen())))
 }
 
-function confirmReward(card) {
-  show(cardView(state.shop, card), panel(h('h1', {}, `Use 1 ${state.shop.reward}?`),
-    h('p', {}, 'Do this as you hand it over.'), form([
+/** Points: type the sale total, or use a reward the customer can afford. */
+function amountScreen(card, problem = '', extra = {}) {
+  const {prizes, points_per_dollar: rate, require_receipt} = state.shop
+  const affordable = prizes.filter(prize => prize.cost <= card.points)
+  const next = prizes.find(prize => prize.cost > card.points)
+  const add = primary('Add points')
+  const amount = field('Sale total', 'amount', {inputmode: 'decimal', required: true, maxlength: '9', autocomplete: 'off', placeholder: '12.50',
+    pattern: '\\$? ?[0-9]{1,5}(\\.[0-9]{1,2})?', title: 'An amount such as 12.50', value: extra.amount ?? '', oninput: event => {
+      const match = event.target.value.trim().match(/^\$? ?(\d{1,5})(?:\.(\d{1,2}))?$/)
+      const cents = match ? Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0')) : 0
+      add.firstChild.data = cents ? `Add ${points(Math.floor(cents * rate / 100))}` : 'Add points'
+    }})
+  show(card.points !== undefined && cardView(state.shop, card, true), panel(h('h1', {}, 'Add points'),
+    problem && h('p', {className: 'error', role: 'alert'}, problem),
+    form([amount, require_receipt && receiptField(), add],
+      ({amount, receipt = ''}) => visit(card, {amount, receipt})),
+    affordable.length > 0 && h('section', {className: 'use'}, h('h2', {}, 'Or use a reward'), affordable.map(prize =>
+      h('button', {className: 'secondary', type: 'button', onclick: () => confirmReward(card, prize)}, h('span', {}, prize.name), points(prize.cost)))),
+    next && card.points !== undefined && h('p', {}, `${points(next.cost - card.points)} more for ${next.name}.`),
+    link('Cancel', () => scanScreen())))
+  $('input').focus()
+}
+
+function confirmReward(card, prize, problem = '') {
+  show(cardView(state.shop, card, true), panel(h('h1', {}, `Use 1 ${prize?.name ?? state.shop.reward}?`),
+    h('p', {}, prize ? `This takes ${points(prize.cost)}. Do it as you hand it over.` : 'Do this as you hand it over.'),
+    problem && h('p', {className: 'error', role: 'alert'}, problem), form([
       state.shop.require_receipt && receiptField(),
       primary('Yes, use it now'),
-    ], ({receipt = ''}) => useReward(card.code, receipt)), link('Cancel', () => scanScreen())))
+    ], ({receipt = ''}) => useReward(card, prize, receipt)), link('Cancel', () => scanScreen())))
 }
 
 const receiptField = () => field('Receipt number', 'receipt', {maxlength: '64', required: true, autocomplete: 'off', spellcheck: 'false'})
@@ -250,7 +282,7 @@ const receiptField = () => field('Receipt number', 'receipt', {maxlength: '64', 
 function receiptScreen(card, problem = '', extra = {}) {
   show(card.stamps !== undefined && cardView(state.shop, card), panel(h('h1', {}, 'Add a stamp'),
     problem && h('p', {className: 'error', role: 'alert'}, problem),
-    form([receiptField(), primary('Add stamp')], ({receipt}) => visit(card.code, false, {...extra, receipt})),
+    form([receiptField(), primary('Add stamp')], ({receipt}) => visit(card, {...extra, receipt})),
     link('Cancel', () => scanScreen())))
   $('input').focus()
 }
@@ -263,9 +295,12 @@ function doneScreen(title, text, result) {
       refused(problem)
     }
   })
-  show(cardView(state.shop, result.card), panel(h('h1', {className: 'done'}, icon('tick'), title), h('p', {}, text),
+  const affordable = result.action === 'visit' && state.shop.kind === 'points'
+    && state.shop.prizes.some(prize => prize.cost <= result.card.points)
+  show(cardView(state.shop, result.card, true), panel(h('h1', {className: 'done'}, icon('tick'), title), h('p', {}, text),
     primary('Scan next customer', () => scanScreen()),
     result.earned && h('button', {className: 'secondary', type: 'button', onclick: () => confirmReward(result.card)}, 'Use it now'),
+    affordable && h('button', {className: 'secondary', type: 'button', onclick: () => amountScreen(result.card)}, 'Use a reward'),
     undo))
   if (!undo) return
   const ends = Date.now() + state.undo_seconds * 1000
@@ -288,13 +323,7 @@ function lostReplyScreen() {
   $('main').removeAttribute('aria-busy')
   show(panel(h('h1', {}, 'Not sure that went through'),
     h('p', {}, 'The connection dropped before we got an answer. Trying again is safe and never counts twice.'),
-    primary('Try again', async () => {
-      try {
-        settle(await act(action.path, action.body), action.body.code)
-      } catch (problem) {
-        refused(problem, action.body.code, {receipt: action.body.receipt})
-      }
-    }),
+    primary('Try again', () => send(action.path, action.body, action.about)),
     link('Skip it', async () => {
       if (await ask('Skip this one?', 'It may or may not have been saved. The customer’s card shows the current count.', 'Skip it')) scanScreen()
     })))
@@ -318,7 +347,7 @@ function findScreen() {
 }
 
 async function replaceCard(member) {
-  if (!await ask('Replace this card?', 'Stamps and rewards move to a new code. The old card stops working right away.', 'Replace card')) return
+  if (!await ask('Replace this card?', 'Everything on it moves to a new code. The old card stops working right away.', 'Replace card')) return
   try {
     settle(await act('/api/counter/replace', {member_id: member.id}))
   } catch (problem) {
