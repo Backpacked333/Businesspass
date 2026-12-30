@@ -1,4 +1,4 @@
 # Handoff
-Runbook: tapt/docs/RUNBOOK.md. No dashboards exist until the app is hosted.
-Owners must decide: domain, hosting accounts, and making the repository private.
-For stage 2: ask Apple whether one Wallet issuer may serve many merchants. The signer in service/wallet.py is tested but has no routes.
+To: SDE. Build wallet in the order in decisions/engineering-manager/wallet.md, following ADR-004 and decisions/senior-engineer/wallet.md.
+Runbook: tapt/docs/RUNBOOK.md.
+Owners must decide: name, domain, hosting accounts, making the repository private.
