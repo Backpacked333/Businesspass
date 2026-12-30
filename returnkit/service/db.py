@@ -45,8 +45,14 @@ def close():
 
 @contextmanager
 def tx():
-    """One transaction: commits on success, rolls back on any exception."""
+    """One transaction: commits on success, rolls back on any exception.
+
+    The limits stop one stuck request from holding a card's lock, and with it the
+    whole pool. They last for this transaction only, so a shared pooler is safe.
+    """
     with pool().connection() as conn:
+        conn.execute("""SELECT set_config('lock_timeout', '5s', true), set_config('statement_timeout', '10s', true),
+                               set_config('idle_in_transaction_session_timeout', '15s', true)""")
         yield conn
 
 

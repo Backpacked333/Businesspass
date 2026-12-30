@@ -120,7 +120,7 @@ summary::-webkit-details-marker { display: none }
 .choices input { width: 20px; height: 20px; min-height: 0; flex: none; margin: 1px 0 0; accent-color: var(--button) }
 fieldset fieldset + fieldset { margin-top: 0 }
 .prize-list { display: grid; gap: 12px }
-.prize { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 110px) 44px; gap: 10px; align-items: end }
+.prize { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 92px) 44px; gap: 10px; align-items: end }
 .remove { display: grid; place-items: center; min-height: 48px }
 .prize-list + .link { justify-self: start }
 .use { display: grid; gap: 10px; margin-top: 8px }

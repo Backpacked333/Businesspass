@@ -69,6 +69,7 @@ test('a new shop goes from sign-up to its first redeemed reward', {timeout: 9000
   await press(till, 'Use the reward')
   await press(till, 'Yes, use it now')
   await sees(till, 'Give them: Free coffee')
+  await kit.look(customer)
   await customer.getByText('0 of 2 stamps').waitFor()
 
   await office.reload()
@@ -100,6 +101,20 @@ test('a new shop goes from sign-up to its first redeemed reward', {timeout: 9000
   await press(owner, 'Sign in')
   await sees(owner, 'Juniper Coffee')
   assert.equal(await owner.getByRole('link', {name: 'All shops'}).count(), 0)
+
+  // Adding someone who already has an account asks first, and can be taken back.
+  const market = office.getByRole('row', {name: /Corner Market/})
+  await market.getByRole('button', {name: 'Invite owner'}).click()
+  await office.getByLabel('Email').fill('june@example.com')
+  await press(office, 'Create invite')
+  await office.getByText('june@example.com already has an account').waitFor()
+  await press(office, 'Give access')
+  const june = office.locator('.row').filter({hasText: 'june@example.com'})
+  await june.getByRole('button', {name: 'Remove from Corner Market'}).click()
+  await press(office, 'Remove')
+  await june.getByRole('button', {name: 'Remove from Corner Market'}).waitFor({state: 'detached'})
+  await june.getByRole('button', {name: 'Remove from Juniper Coffee'}).waitFor()
+
   await owner.goto('/manage/forma')
   await sees(owner, 'Not found')
   for (const page of [office, customer, till, late, owner]) assert.deepEqual(page.problems, [])

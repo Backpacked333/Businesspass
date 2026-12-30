@@ -137,8 +137,10 @@ function counter() {
   const {staff, devices} = data
   return [
     h('section', {}, h('h2', {}, 'Counter sign'), h('p', {}, 'Customers scan it to join. Print it and put it where they pay.'),
-      h('p', {className: 'buttons'}, h('a', {className: 'secondary', href: `${base}/sign.pdf?size=letter`}, 'Download US Letter'),
-        h('a', {className: 'secondary', href: `${base}/sign.pdf?size=a5`}, 'Download A5'),
+      data.sign_problem && h('p', {className: 'notice'}, data.sign_problem),
+      h('p', {className: 'buttons'}, !data.sign_problem && [
+        h('a', {className: 'secondary', href: `${base}/sign.pdf?size=letter`}, 'Download US Letter'),
+        h('a', {className: 'secondary', href: `${base}/sign.pdf?size=a5`}, 'Download A5')],
         h('button', {className: 'secondary', type: 'button', onclick: () => copy(data.url, 'Join link copied')}, icon('copy'), 'Copy join link'))),
     h('section', {}, h('div', {className: 'title'}, h('h2', {}, 'Team'),
       h('button', {className: 'secondary', type: 'button', onclick: () => staffForm()}, 'Add someone')),
@@ -184,17 +186,17 @@ function addDevice() {
 
 function members() {
   const results = h('div', {className: 'results', 'aria-live': 'polite'})
-  const find = async ({email}) => {
-    const found = (await api(`${base}/members/find`, {email})).members
+  const find = async ({who}) => {
+    const found = (await api(`${base}/members/find`, {who})).members
     results.replaceChildren(...found.length ? found.map(member => h('div', {className: 'row'},
       h('div', {}, h('strong', {}, member.name || 'No name given'), h('small', {}, data.shop.kind === 'points' ? `${member.visits} visits, ${points(member.points)}` : `${member.visits} visits, ${member.rewards} rewards ready`)),
       link('Erase details', async () => {
         if (!await ask('Erase this person’s details?', 'Their name, email and marketing choice are removed for good. The card keeps working.', 'Erase details')) return
         await change(`/members/${member.id}/erase`, {}, 'Details erased')
-      }))) : [h('p', {}, 'No card uses that email.')])
+      }))) : [h('p', {}, 'No card matches that.')])
   }
   return [h('section', {}, h('h2', {}, 'Find a member'), h('p', {}, 'For requests to remove someone’s details. To replace a lost card, use the counter.'),
-      form([field('Email', 'email', {type: 'email', required: true, maxlength: '254', autocomplete: 'off'}), primary('Find')], find, {className: 'short'}), results),
+      form([field('Email or card code', 'who', {required: true, maxlength: '254', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false'}), primary('Find')], find, {className: 'short'}), results),
     h('section', {}, h('h2', {}, 'Marketing list'),
       h('p', {}, 'Only people who ticked the box to get your offers. Give everyone you email a way to stop.'),
       h('p', {}, h('a', {className: 'secondary', href: `${base}/consent.csv`}, 'Download the list')))]
@@ -218,11 +220,10 @@ function settings() {
         url('Extra link address', 'link_url', 'https://'))),
     primary('Save changes'),
   ], async (values, form) => {
-    const result = await api(`${base}/settings`, {...shopValues(values, form), wait_minutes: Number(values.wait_minutes),
+    await api(`${base}/settings`, {...shopValues(values, form), wait_minutes: Number(values.wait_minutes),
       require_receipt: 'require_receipt' in values})
-    data.shop = result.shop
     toast('Saved')
-    render()
+    await load()
   })
   return h('div', {className: 'split'}, h('div', {}, logo(shop), node), preview(node, shop))
 }

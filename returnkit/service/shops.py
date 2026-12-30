@@ -138,6 +138,7 @@ def clean_logo(raw: bytes) -> bytes:
     except Exception:
         raise Refused(422, "bad_logo", "Use a PNG, JPEG or WebP image.") from None
     image.thumbnail((512, 512))
+    image.info.clear()  # Otherwise an embedded color profile, of any content, is saved too.
     out = io.BytesIO()
     image.save(out, "PNG", optimize=True)
     return out.getvalue()

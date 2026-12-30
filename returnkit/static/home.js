@@ -79,7 +79,9 @@ async function pause(shop) {
 function personForm(action, send) {
   return form([field('Email', 'email', {type: 'email', required: true, maxlength: '254', autocomplete: 'off'}),
     field('Name (optional)', 'name', {maxlength: '60', autocomplete: 'off'}), primary(action)], async values => {
-    const {link: url} = await send(values)
+    const made = await send(values)
+    if (!made) return
+    const {link: url} = made
     $('dialog').close()
     await load()
     if (url) giveLink(values.email, url)
@@ -90,7 +92,20 @@ const giveLink = (email, url) => shareLink('Send them this link',
   `It lets ${email} choose a password. It works once and expires in 72 hours, so send it to them privately.`, url)
 
 const invite = shop => dialog(`Invite the owner of ${shop.name}`,
-  personForm('Create invite', values => api(`/api/admin/shops/${shop.slug}/owners`, values)))
+  personForm('Create invite', async values => {
+    const path = `/api/admin/shops/${shop.slug}/owners`
+    try {
+      return await api(path, values)
+    } catch (problem) {
+      if (problem.code !== 'confirm_owner') throw problem
+      $('dialog').close()
+      if (await ask(`Give them ${shop.name}?`, problem.message, 'Give access')) {
+        const made = await change(path, {...values, confirmed: true})
+        if (made?.link) giveLink(values.email, made.link)
+        else if (made) toast('They can use this shop with the sign-in they already have.')
+      }
+    }
+  }))
 
 function people(accounts) {
   return h('section', {}, h('div', {className: 'title'}, h('h2', {}, 'People'),
@@ -99,7 +114,7 @@ function people(accounts) {
         personForm('Create invite', values => api('/api/admin/operators', values))))}, 'Add an operator')),
     accounts.map(person => h('div', {className: 'row'},
       h('div', {}, h('strong', {}, person.name || person.email),
-        h('small', {}, [person.name && person.email, person.role === 'operator' ? 'Operator' : person.shops || 'No shops',
+        h('small', {}, [person.name && person.email, person.role === 'operator' ? 'Operator' : person.shops.map(shop => shop.name).join(', ') || 'No shops',
           person.disabled ? 'Access off' : !person.ready && 'Hasn’t set a password yet'].filter(Boolean).join(' · '))),
       h('div', {className: 'actions'},
         !person.disabled && link('New sign-in link', async () => {
@@ -107,6 +122,10 @@ function people(accounts) {
           const result = await change(`/api/admin/accounts/${person.id}/reset`, {})
           if (result) giveLink(person.email, result.link)
         }),
+        person.shops.map(shop => link(`Remove from ${shop.name}`, async () => {
+          if (await ask(`Remove from ${shop.name}?`, `${person.email} can’t open this shop any more. Any other shops they have stay.`, 'Remove'))
+            change(`/api/admin/shops/${shop.slug}/owners/${person.id}/remove`, {}, `They no longer have ${shop.name}`)
+        })),
         link(person.disabled ? 'Turn access on' : 'Turn access off', async () => {
           if (!person.disabled && !await ask('Turn off access?', `${person.email} is signed out everywhere and can’t sign in again until you turn it back on.`, 'Turn off access')) return
           change(`/api/admin/accounts/${person.id}/access`, {allowed: person.disabled}, person.disabled ? 'Access is on' : 'Access is off')

@@ -61,8 +61,14 @@ test('a lost card is replaced and the old one stops working', {timeout: 60000}, 
   await customer.reload()
   await customer.getByText('no longer works').waitFor()
   const phone = await open(`/s/forma#${code}`, kit.phone)
+  await press(phone, 'Open card')
   await sees(phone, 'Show this at checkout')
   assert.equal(new URL(phone.url()).hash, '')
+  await phone.goto('/s/forma#ABCDEFGHJKLM')  // A dead link leaves the working card alone.
+  await press(phone, 'Open the other card')
+  await phone.getByText('This is still your card').waitFor()
+  await sees(phone, 'Show this at checkout')
+  await sees(await open('/s/forma#%', kit.phone), 'Get your Forma Studio card')
   await phone.reload()
   await sees(phone, 'Show this at checkout')
 

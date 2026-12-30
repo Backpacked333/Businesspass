@@ -1,17 +1,18 @@
 // The customer's page: join, then show the card.
 import {$, api, ApiError, ask, cardView, copy, dialog, failure, field, form, h, icon, link, paint, primary,
-  qrImage, show, spaced, tick} from './ui.js'
+  newKey, qrImage, show, spaced, tick, toast} from './ui.js'
 
 const slug = location.pathname.split('/')[2]
 const url = `/api/shops/${slug}`
 const POLL = 5000
 let polls = 0
 let shown = ''
+let joinKey = newKey()  // Repeating a join with the same key can't make a second card.
 
 /** Private card links carry the code after the #, which browsers never send to a server. */
 function codeFromLink() {
-  const code = decodeURIComponent(location.hash.slice(1))
-  if (code) history.replaceState(null, '', location.pathname)
+  const code = location.hash.slice(1).replace(/[^A-Za-z0-9-]/g, '')
+  if (location.hash) history.replaceState(null, '', location.pathname)
   return code
 }
 
@@ -19,20 +20,20 @@ async function start() {
   const code = codeFromLink()
   try {
     let data = await api(url)
-    if (code && code !== data.card?.code) {
-      const swap = !data.card || await ask('Open a different card?',
-        `This phone already has a ${data.shop.name} card ending ${data.card.code.slice(-4)}. The link opens another one.`,
-        'Open the other card')
-      if (swap) {
-        try {
-          data = await api(`${url}/open`, {code})
-        } catch (problem) {
-          if (!(problem instanceof ApiError) || data.card || problem.status !== 404) throw problem
-          data.lost = true
-        }
-      }
-    }
     render(data)
+    if (!code || code === data.card?.code) return
+    // Always ask, so a planted link can't quietly collect someone else's visits.
+    const swap = data.card ? await ask('Open a different card?',
+      `This phone already has a ${data.shop.name} card ending ${data.card.code.slice(-4)}. The link opens another one.`, 'Open the other card')
+      : await ask('Open this card?', 'Only open a card link that is yours or that the shop just gave you.', 'Open card')
+    if (!swap) return
+    try {
+      render(await api(`${url}/open`, {code}))
+    } catch (problem) {
+      if (!(problem instanceof ApiError) || problem.status !== 404) throw problem
+      if (data.card) toast('That card no longer works. This is still your card.')
+      else render({...data, lost: true})
+    }
   } catch (problem) {
     failure(problem, start)
   }
@@ -59,7 +60,8 @@ function render(data) {
         tick(`${shop.name} may email me offers`, 'marketing')),
       primary('Join for free'),
     ], async values => {
-      render(await api(`${url}/join`, {name: values.name, email: values.email, marketing: 'marketing' in values}))
+      render(await api(`${url}/join`, {name: values.name, email: values.email, marketing: 'marketing' in values, key: joinKey}))
+      joinKey = newKey()
       watch()
     }),
     h('p', {className: 'fine'}, 'By joining you agree to keep a loyalty card with this shop. ',

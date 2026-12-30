@@ -47,9 +47,9 @@ class Shops(Case):
         rows = list(csv.reader(io.StringIO(text)))
         self.assertEqual(len(rows), 2)
         self.assertEqual(rows[1][:2], ["'=HYPERLINK(1)", "bo@example.com"])
-        found, = web.post("/api/manage/juniper/members/find", {"email": "bo@example.com"})["members"]
+        found, = web.post("/api/manage/juniper/members/find", {"who": "bo@example.com"})["members"]
         web.post(f"/api/manage/juniper/members/{found['id']}/erase")
-        self.assertEqual(web.post("/api/manage/juniper/members/find", {"email": "bo@example.com"})["members"], [])
+        self.assertEqual(web.post("/api/manage/juniper/members/find", {"who": "bo@example.com"})["members"], [])
         self.assertEqual(web.get("/api/manage/juniper")["totals"]["members"], 3)
         self.assertEqual(self.sql("SELECT 1 FROM audit WHERE detail ILIKE '%%bo@%%'"), [])
 

@@ -1,5 +1,6 @@
 """QR images and the printable counter sign."""
 import io
+import unicodedata
 
 from reportlab.graphics.barcode.qr import QrCodeWidget
 from reportlab.lib.pagesizes import A5, letter
@@ -9,6 +10,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 
 from .config import ROOT
+from .db import Refused
 
 SIZES = {"letter": letter, "a5": A5}
 for _name in ("DejaVuSans", "DejaVuSans-Bold"):
@@ -47,7 +49,20 @@ def text_on(color: str) -> str:
     return "#ffffff" if 1.05 / (light + .05) >= (light + .05) / .05 else "#000000"
 
 
-def _lines(text, font, size, width):
+def problem(shop: dict) -> str:
+    """Why a sign can't be printed, or an empty string. The font covers Latin, Greek and Cyrillic."""
+    words = shop["name"] + (shop["prizes"][0]["name"] if shop["kind"] == "points" else shop["reward"])
+    glyphs = pdfmetrics.getFont("DejaVuSans-Bold").face.charToGlyph
+    bad = [c for c in dict.fromkeys(words)
+           if ord(c) not in glyphs or unicodedata.bidirectional(c) in ("R", "AL")]
+    return bad and (f"The sign can’t print these characters yet: {' '.join(bad[:5])} "
+                    "Take them out of the shop name and reward to make a sign.") or ""
+
+
+def _lines(text, font, size, width, split=False):
+    if split:  # The smallest size still doesn't fit, so break long words.
+        room = max(1, int(width / max(pdfmetrics.stringWidth(c, font, size) for c in text)))
+        text = " ".join(word[i:i + room] for word in text.split() for i in range(0, len(word), room))
     lines = [""]
     for word in text.split():
         trial = f"{lines[-1]} {word}".strip()
@@ -61,7 +76,7 @@ def _lines(text, font, size, width):
 def _fit(text, font, size, width, max_lines):
     """Shrink until the text fits, so long names are never clipped."""
     while True:
-        lines = _lines(text, font, size, width)
+        lines = _lines(text, font, size, width, split=size <= 9)
         if size <= 9 or (len(lines) <= max_lines and
                          all(pdfmetrics.stringWidth(line, font, size) <= width for line in lines)):
             return size, lines
@@ -69,6 +84,8 @@ def _fit(text, font, size, width, max_lines):
 
 
 def sign_pdf(shop: dict, url: str, size: str = "letter") -> bytes:
+    if reason := problem(shop):
+        raise Refused(422, "bad_sign", reason)
     width, height = SIZES[size]
     unit = width / 100
     out = io.BytesIO()

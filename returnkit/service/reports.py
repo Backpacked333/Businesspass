@@ -74,7 +74,7 @@ def all_shops(db, account: dict) -> list:
 
 def _cell(value) -> str:
     """Stop spreadsheets from running text that a customer typed as a formula."""
-    text = str(value)
+    text = str(value).replace(";", ",")  # Some countries' spreadsheets split columns on it.
     return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
 
 
@@ -82,7 +82,9 @@ def consent_csv(db, shop_id: int) -> str:
     out = io.StringIO()
     writer = csv.writer(out)
     writer.writerow(["name", "email", "agreed_to_marketing", "joined", "visits"])
-    for row in rows(db, """SELECT name, email, marketing_at, joined_at, visits FROM members
+    for row in rows(db, """SELECT m.name, email, visits, marketing_at AT TIME ZONE timezone AS marketing_at,
+                                  joined_at AT TIME ZONE timezone AS joined_at
+                           FROM members m JOIN shops s ON s.id = m.shop_id
                            WHERE shop_id=%s AND marketing_at IS NOT NULL AND email <> ''
                            ORDER BY marketing_at""", (shop_id,)):
         writer.writerow([_cell(row["name"]), _cell(row["email"]), f"{row['marketing_at']:%Y-%m-%d}",

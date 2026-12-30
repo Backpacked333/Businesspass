@@ -61,13 +61,20 @@ def clean_amount(value: str) -> int:
     return cents
 
 
-def join(db, shop: dict, name: str = "", email: str = "", marketing: bool = False) -> dict:
+def join(db, shop: dict, name: str = "", email: str = "", marketing: bool = False,
+         key: str | None = None) -> dict:
+    """Add a member. Repeating a key soon after returns the card it already made."""
     require_active(shop)
     while True:
-        row = one(db, """INSERT INTO members(shop_id, code, name, email, marketing_at)
-            VALUES (%s, %s, %s, %s, CASE WHEN %s THEN now() END)
-            ON CONFLICT (shop_id, code) DO NOTHING RETURNING *""",
-                  (shop["id"], new_code(), name, email, marketing and bool(email)))
+        if key and (row := one(db, """SELECT *, joined_at > now() - interval '10 minutes' AS recent
+                                      FROM members WHERE shop_id=%s AND join_key=%s""", (shop["id"], key))):
+            if not row["recent"]:
+                raise Refused(409, "key_reused", "Reload this page and try again.")
+            return row
+        row = one(db, """INSERT INTO members(shop_id, code, name, email, marketing_at, join_key)
+            VALUES (%s, %s, %s, %s, CASE WHEN %s THEN now() END, %s)
+            ON CONFLICT DO NOTHING RETURNING *""",
+                  (shop["id"], new_code(), name, email, marketing and bool(email), key))
         if row:
             return row
 

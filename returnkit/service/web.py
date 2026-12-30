@@ -1,4 +1,5 @@
 """HTTP routes. Rules live in the other modules; this one checks input and access."""
+import ipaddress
 import logging
 import os
 from typing import Literal
@@ -8,6 +9,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from psycopg import DataError
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
@@ -38,6 +40,7 @@ class Join(Body):
     name: str = Field("", max_length=60)
     email: str = Field("", max_length=254)
     marketing: bool = False
+    key: str | None = Field(None, pattern=r"^[A-Za-z0-9-]{32,64}$")
 
 
 class Code(Body):
@@ -86,6 +89,10 @@ class Undo(Body):
 
 class Email(Body):
     email: str = Field(max_length=254)
+
+
+class Find(Body):
+    who: str = Field(max_length=254)
 
 
 class Replace(Body):
@@ -139,6 +146,10 @@ class Person(Body):
     name: str = Field("", max_length=60)
 
 
+class Owner(Person):
+    confirmed: bool = False
+
+
 class NewStaff(Body):
     name: str = Field(max_length=40)
     pin: str = Field(max_length=6)
@@ -157,8 +168,15 @@ def client_ip(request: Request) -> str:
     # Vercel sets x-real-ip itself, so a visitor can't choose it. Anywhere else
     # the header is untrusted and the socket address is used.
     if os.getenv("VERCEL"):
-        return request.headers.get("x-real-ip", "unknown")
-    return request.client.host if request.client else "unknown"
+        address = request.headers.get("x-real-ip", "unknown")
+    else:
+        address = request.client.host if request.client else "unknown"
+    try:
+        if ipaddress.ip_address(address).version == 6:  # One household or phone holds a whole /64.
+            return str(ipaddress.ip_network(f"{address}/64", strict=False))
+    except ValueError:
+        pass
+    return address
 
 
 def base_url(request: Request) -> str:
@@ -178,7 +196,10 @@ def same_origin(request: Request) -> bool:
     """Browsers always send Origin or Sec-Fetch-Site with these requests."""
     origin = request.headers.get("origin")
     if origin:
-        parts = urlsplit(origin)
+        try:
+            parts = urlsplit(origin)
+        except ValueError:
+            return False
         return (parts.netloc.lower() == request.headers.get("host", "").lower()
                 and (parts.scheme == "https" or config.dev()))
     return request.headers.get("sec-fetch-site") == "same-origin"
@@ -222,6 +243,11 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def invalid(_request, _error):
+        return JSONResponse({"code": "invalid", "detail": "Check the highlighted details and try again."}, 422)
+
+    @app.exception_handler(DataError)
+    async def unusable(_request, error):
+        log.warning("refused unusable text: %s", type(error).__name__)
         return JSONResponse({"code": "invalid", "detail": "Check the highlighted details and try again."}, 422)
 
     @app.exception_handler(Unavailable)
@@ -276,6 +302,8 @@ def create_app() -> FastAPI:
 
     @app.post("/api/shops/{slug}/join")
     def join(request: Request, response: Response, slug: str, data: Join):
+        with tx() as db:
+            shops.by_slug(db, slug)  # First, or made-up addresses would each be counted and stored.
         # Generous, because a whole shop can share one Wi-Fi address.
         auth.throttle(f"join:{client_ip(request)}:{slug}", 60, 10)
         email = auth.clean_email(data.email) if data.email.strip() else ""
@@ -289,7 +317,7 @@ def create_app() -> FastAPI:
                     return show_card(db, response, shop, ledger.find(db, shop["id"], code))
                 except Refused:
                     pass
-            return show_card(db, response, shop, ledger.join(db, shop, name, email, data.marketing))
+            return show_card(db, response, shop, ledger.join(db, shop, name, email, data.marketing, data.key))
 
     @app.post("/api/shops/{slug}/open")
     def open_card(request: Request, response: Response, slug: str, data: Code):
@@ -328,9 +356,10 @@ def create_app() -> FastAPI:
         return {"paired": True}
 
     @app.get("/api/counter")
-    def counter(request: Request):
+    def counter(request: Request, response: Response):
         with tx() as db:
             device = auth.device_for(db, request.cookies.get("rk_device"))
+            give_cookie(response, "rk_device", request.cookies["rk_device"], DEVICE_DAYS * 86400)  # Keep it alive.
             try:
                 who = auth.staff_for(db, request.cookies.get("rk_device"), request.cookies.get("rk_staff"))
             except Refused:
@@ -392,6 +421,9 @@ def create_app() -> FastAPI:
         link = f"{base_url(request)}/s/{shop['slug']}#{result['card']['code']}"
         return {**result, "qr": sign.qr_svg(link)}
 
+    def see_browser(response, email):
+        give_cookie(response, "rk_known", auth.known(email.lower()), CARD_DAYS * 86400, "/api/login")
+
     def find_members(shop_id: int, email: str) -> list:
         with tx() as db:
             return rows(db, """SELECT id, name, visits, rewards, points, joined_at FROM members
@@ -402,8 +434,10 @@ def create_app() -> FastAPI:
 
     @app.post("/api/login")
     def login(request: Request, response: Response, data: Login):
-        account, token, seconds = auth.login(data.email, data.password, data.code, client_ip(request))
+        account, token, seconds = auth.login(data.email, data.password, data.code, client_ip(request),
+                                              request.cookies.get("rk_known", ""))
         give_cookie(response, "rk_account", token, seconds)
+        see_browser(response, account["email"])
         return {"role": account["role"]}
 
     @app.post("/api/logout")
@@ -423,10 +457,12 @@ def create_app() -> FastAPI:
         return result
 
     @app.post("/api/welcome/finish")
-    def finish(request: Request, data: Finish):
+    def finish(request: Request, response: Response, data: Finish):
         auth.throttle(f"welcome:{client_ip(request)}", 30, 10)
         with tx() as db:
-            return {"role": auth.finish_welcome(db, data.token, data.password, data.code)}
+            person = auth.finish_welcome(db, data.token, data.password, data.code)
+        see_browser(response, person["email"])
+        return {"role": person["role"]}
 
     # --- owners and operators ---
 
@@ -446,7 +482,8 @@ def create_app() -> FastAPI:
                 result["accounts"] = rows(db, """
                     SELECT a.id, a.email, a.name, a.role, a.password_hash IS NOT NULL AS ready,
                            a.disabled_at IS NOT NULL AS disabled,
-                           coalesce(string_agg(s.name, ', ' ORDER BY s.name), '') AS shops
+                           coalesce(json_agg(json_build_object('slug', s.slug, 'name', s.name) ORDER BY s.name)
+                                    FILTER (WHERE s.id IS NOT NULL), '[]') AS shops
                     FROM accounts a LEFT JOIN account_shops g ON g.account_id = a.id
                     LEFT JOIN shops s ON s.id = g.shop_id GROUP BY a.id ORDER BY a.role DESC, lower(a.email)""")
             return result
@@ -469,13 +506,17 @@ def create_app() -> FastAPI:
             return {"status": data.status}
 
     @app.post("/api/admin/shops/{slug}/owners")
-    def add_owner(request: Request, slug: str, data: Person):
+    def add_owner(request: Request, slug: str, data: Owner):
         with tx() as db:
             account = auth.require_operator(db, token_of(request))
             shop, email = shops.by_slug(db, slug), auth.clean_email(data.email)
             owner = one(db, "SELECT * FROM accounts WHERE lower(email)=%s FOR UPDATE", (email,))
             if owner and (owner["role"] != "owner" or owner["disabled_at"]):
                 raise Refused(409, "email_used", "That email belongs to an operator or a disabled account.")
+            if owner and not data.confirmed:
+                raise Refused(409, "confirm_owner", f"{email} already has an account"
+                              + (f" ({owner['name']})" if owner["name"] else "")
+                              + f". They will see {shop['name']}’s members and sales as soon as you add them.")
             owner = owner or auth.create_account(db, email, data.name, "owner")
             db.execute("INSERT INTO account_shops VALUES (%s,%s) ON CONFLICT DO NOTHING", (owner["id"], shop["id"]))
             auth.audit(db, "owner added", email, shop["id"], account["id"])
@@ -483,15 +524,24 @@ def create_app() -> FastAPI:
             token = None if owner["password_hash"] else auth.welcome_link(db, owner["id"])
         return {"link": token and link_for(request, "welcome", token)}
 
+    @app.post("/api/admin/shops/{slug}/owners/{account_id}/remove")
+    def remove_owner(request: Request, slug: str, account_id: int, _data: Empty):
+        with tx() as db:
+            account = auth.require_operator(db, token_of(request))
+            shop = shops.by_slug(db, slug)
+            auth.cancel_pair_links(db, account_id, shop["id"])
+            if not one(db, "DELETE FROM account_shops WHERE account_id=%s AND shop_id=%s RETURNING shop_id",
+                       (account_id, shop["id"])):
+                raise Refused(404, "no_account", "They don’t have access to this shop.")
+            auth.audit(db, "owner removed", f"account {account_id}", shop["id"], account["id"])
+        return {"ok": True}
+
     @app.post("/api/admin/operators")
     def add_operator(request: Request, data: Person):
         with tx() as db:
             account = auth.require_operator(db, token_of(request))
-            email = auth.clean_email(data.email)
-            if one(db, "SELECT 1 FROM accounts WHERE lower(email)=%s", (email,)):
-                raise Refused(409, "email_used", "That email already has an account.")
-            person = auth.create_account(db, email, data.name, "operator")
-            auth.audit(db, "operator added", email, None, account["id"])
+            person = auth.create_account(db, data.email, data.name, "operator")
+            auth.audit(db, "operator added", person["email"], None, account["id"])
             token = auth.welcome_link(db, person["id"])
         return {"link": link_for(request, "welcome", token)}
 
@@ -518,6 +568,8 @@ def create_app() -> FastAPI:
                 raise Refused(404, "no_account", "Account not found.")
             db.execute("DELETE FROM sessions WHERE account_id=%s", (account_id,))
             db.execute("DELETE FROM links WHERE account_id=%s", (account_id,))
+            if not data.allowed:
+                auth.cancel_pair_links(db, account_id)
             auth.audit(db, "account enabled" if data.allowed else "account disabled", person["email"],
                        None, account["id"])
         return {"ok": True}
@@ -526,7 +578,8 @@ def create_app() -> FastAPI:
     def manage(request: Request, slug: str):
         with tx() as db:
             account, shop = auth.require_shop(db, token_of(request), slug)
-            return {"account": account, "shop": shops.settings(db, shop), "url": f"{base_url(request)}/s/{slug}",
+            details = shops.settings(db, shop)
+            return {"account": account, "shop": details, "sign_problem": sign.problem(details), "url": f"{base_url(request)}/s/{slug}",
                     "totals": reports.totals(db, shop["id"]),
                     "daily": reports.daily(db, shop["id"], shop["timezone"]),
                     "recent": reports.recent(db, shop["id"]),
@@ -591,6 +644,7 @@ def create_app() -> FastAPI:
                 raise Refused(404, "no_staff", "Staff member not found.")
             if data.pin is not None:
                 db.execute("UPDATE staff SET pin_hash=%s WHERE id=%s", (auth.check_pin(data.pin), staff_id))
+                auth.forgive(db, f"pin-day:{staff_id}")
             if data.active is not None:
                 db.execute("UPDATE staff SET active=%s WHERE id=%s", (data.active, staff_id))
             db.execute("DELETE FROM sessions WHERE staff_id=%s", (staff_id,))
@@ -620,10 +674,16 @@ def create_app() -> FastAPI:
         return {"ok": True}
 
     @app.post("/api/manage/{slug}/members/find")
-    def manage_find(request: Request, slug: str, data: Email):
+    def manage_find(request: Request, slug: str, data: Find):
         with tx() as db:
             _, shop = auth.require_shop(db, token_of(request), slug)
-        return {"members": find_members(shop["id"], data.email)}
+            if "@" not in data.who:  # A card code, for members who gave no email.
+                try:
+                    member = ledger.find(db, shop["id"], data.who)
+                except Refused:
+                    return {"members": []}
+                return {"members": [{k: member[k] for k in ("id", "name", "visits", "rewards", "points", "joined_at")}]}
+        return {"members": find_members(shop["id"], data.who)}
 
     @app.post("/api/manage/{slug}/members/{member_id}/erase")
     def erase_member(request: Request, slug: str, member_id: int, _data: Empty):

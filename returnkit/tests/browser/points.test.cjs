@@ -12,6 +12,7 @@ test('points are earned by amount and spent on a chosen reward', {timeout: 60000
   await till.getByLabel('Sale total').fill('62.80')
   await press(till, 'Add 62 points')
   await sees(till, '62 points added')
+  await kit.look(customer)
   await customer.getByText('Ready to use').waitFor()
   await customer.getByText('58 points to go').waitFor()
 
@@ -21,6 +22,7 @@ test('points are earned by amount and spent on a chosen reward', {timeout: 60000
   await sees(till, 'Use 1 Free coffee?')
   await press(till, 'Yes, use it now')
   await sees(till, 'Give them: Free coffee')
+  await kit.look(customer)
   await customer.getByText('12 points').first().waitFor()
   await press(till, 'Undo this')
   await sees(till, 'Undone')

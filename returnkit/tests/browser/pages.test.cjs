@@ -28,6 +28,8 @@ test('customer and counter pages', {timeout: 60000}, async () => {
   const customer = await kit.join()
   await check(customer, 'card')
   const desktop = await open(`/s/forma#${customer.code}`)
+  await sees(desktop, 'Get your Forma Studio card')
+  await press(desktop, 'Open card')
   await sees(desktop, 'Show this at checkout')
   await check(desktop, 'card-desktop')
   // A link to another card asks before replacing the one already here.

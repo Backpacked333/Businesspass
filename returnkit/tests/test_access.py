@@ -24,6 +24,7 @@ BODIES = {
     "/api/admin/shops": {"slug": "new-shop", "name": "New", "goal": 5, "reward": "Tea"},
     "/api/admin/shops/{slug}/status": {"status": "paused"},
     "/api/admin/shops/{slug}/owners": {"email": "x@example.com"},
+    "/api/admin/shops/{slug}/owners/{account_id}/remove": {},
     "/api/admin/operators": {"email": "x@example.com"},
     "/api/admin/accounts/{account_id}/reset": {},
     "/api/admin/accounts/{account_id}/access": {"allowed": False},
@@ -33,7 +34,7 @@ BODIES = {
     "/api/manage/{slug}/staff/{staff_id}": {"active": False},
     "/api/manage/{slug}/devices": {"label": "Till"},
     "/api/manage/{slug}/devices/{device_id}/revoke": {},
-    "/api/manage/{slug}/members/find": {"email": "ana@example.com"},
+    "/api/manage/{slug}/members/find": {"who": "ana@example.com"},
     "/api/manage/{slug}/members/{member_id}/erase": {},
 }
 
@@ -85,7 +86,7 @@ class Access(Case):
         rival.post(f"/api/manage/forma/staff/{staff['id']}", {"active": False}, 404)
         rival.post(f"/api/manage/forma/devices/{device['id']}/revoke", {}, 404)
         rival.post(f"/api/manage/forma/members/{ana['id']}/erase", {}, 404)
-        self.assertEqual(rival.post("/api/manage/forma/members/find", {"email": "ana@example.com"})["members"], [])
+        self.assertEqual(rival.post("/api/manage/forma/members/find", {"who": "ana@example.com"})["members"], [])
         rival_till.stamp(ana["code"], 404)
         rival_till.redeem(ana["code"], 404)
         rival_till.undo(event, 404)
@@ -137,7 +138,11 @@ class Access(Case):
         self.assertEqual(web.get("/api/manage/juniper")["shop"]["slug"], shop["slug"])
         # A second shop needs no new password.
         self.shop("forma")
-        self.assertIsNone(boss.post("/api/admin/shops/forma/owners", {"email": "new@example.com"})["link"])
+        again = {"email": "new@example.com"}
+        asked = boss.post("/api/admin/shops/forma/owners", again, 409)
+        self.assertEqual(asked["code"], "confirm_owner")
+        self.assertEqual(len(web.get("/api/home")["shops"]), 1)
+        self.assertIsNone(boss.post("/api/admin/shops/forma/owners", {**again, "confirmed": True})["link"])
         self.assertEqual(len(web.get("/api/home")["shops"]), 2)
         boss.post("/api/admin/shops/forma/owners", {"email": "operator@example.com"}, 409)
         # Finishing a reset signs out everyone who knew the old password.

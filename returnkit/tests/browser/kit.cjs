@@ -106,6 +106,8 @@ kit.type = async (page, code) => {
   await field.fill(code)
   await page.getByRole('button', {name: 'Continue'}).click()
 }
+/** Come back to the page, which refreshes the card at once instead of at the next check. */
+kit.look = page => page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')) })
 kit.sees = (page, name, role = 'heading') => page.getByRole(role, {name}).waitFor()
 kit.press = (page, name) => page.getByRole('button', {name, exact: typeof name === 'string'}).click()
 

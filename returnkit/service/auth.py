@@ -73,9 +73,13 @@ def totp_match(secret: str, code: str, after: int = 0) -> int | None:
 
 # --- throttles ---------------------------------------------------------------
 
-def throttle(key: str, limit: int, minutes: int):
+def _mac(text: str) -> str:
+    return hmac.new(config.secret().encode(), text.encode(), hashlib.sha256).hexdigest()
+
+
+def throttle(key: str, limit: int, minutes: int, detail: str = ""):
     """Count an attempt in its own transaction, so a refused request still counts."""
-    key = hmac.new(config.secret().encode(), key.encode(), hashlib.sha256).hexdigest()
+    key = _mac(key)
     with tx() as db:
         hits = one(db, """INSERT INTO throttles AS t (key, hits) VALUES (%s, 1)
             ON CONFLICT (key) DO UPDATE SET
@@ -84,12 +88,20 @@ def throttle(key: str, limit: int, minutes: int):
                            ELSE t.started_at END
             RETURNING hits""", (key, minutes, minutes))["hits"]
     if hits > limit:
-        raise Refused(429, "slow_down", f"Too many attempts. Wait {minutes} minutes and try again.")
+        raise Refused(429, "slow_down", detail or f"Too many attempts. Wait {minutes} minutes and try again.")
 
 
-def forgive(db, key: str):
-    key = hmac.new(config.secret().encode(), key.encode(), hashlib.sha256).hexdigest()
-    db.execute("DELETE FROM throttles WHERE key=%s", (key,))
+def forgive(db, key: str, hits: int | None = None):
+    """Forget a counted key, or only its latest `hits`."""
+    if hits is None:
+        db.execute("DELETE FROM throttles WHERE key=%s", (_mac(key),))
+    else:
+        db.execute("UPDATE throttles SET hits = greatest(hits - %s, 0) WHERE key=%s", (hits, _mac(key)))
+
+
+def known(email: str) -> str:
+    """Marks a browser that has signed in as this person. It opens nothing by itself."""
+    return _mac(f"known:{email}")
 
 
 def sweep(db):
@@ -102,7 +114,7 @@ def sweep(db):
 
 def clean_email(value: str) -> str:
     value = value.strip()
-    if not EMAIL.fullmatch(value):
+    if not EMAIL.fullmatch(value) or not value.isprintable():
         raise Refused(422, "bad_email", "Check the email address.")
     return value.lower()
 
@@ -121,15 +133,23 @@ def _session(db, role: str, **owner) -> tuple[str, int]:
     return token, hours * 3600
 
 
-def login(email: str, password: str, code: str, ip: str) -> tuple[dict, str, int]:
+def login(email: str, password: str, code: str, ip: str, seen: str = "") -> tuple[dict, str, int]:
     email = email.strip().lower()[:254]
     throttle(f"login-ip:{ip}", 40, 15)
     throttle(f"login:{ip}:{email}", 8, 15)
-    throttle(f"login-email:{email}", 60, 60)
+    # Counted apart, so a stranger's guesses can't lock people out of browsers they already use.
+    if hmac.compare_digest(seen.encode(), known(email).encode()):
+        throttle(f"login-known:{email}", 60, 60)
+    else:
+        throttle(f"login-email:{email}", 60, 60)
     with tx() as db:
         account = one(db, "SELECT * FROM accounts WHERE lower(email)=%s", (email,))
         usable = bool(account and account["password_hash"] and not account["disabled_at"])
         if not check_secret(password, account["password_hash"] if usable else _NOBODY) or not usable:
+            raise Refused(401, "bad_login", "The email or password is incorrect.")
+        # Lock, then look again: a password reset that lands meanwhile must win.
+        if not one(db, """SELECT 1 FROM accounts WHERE id=%s AND password_hash=%s AND disabled_at IS NULL
+                          FOR UPDATE""", (account["id"], account["password_hash"])):
             raise Refused(401, "bad_login", "The email or password is incorrect.")
         if account["role"] == "operator":
             if not code.strip():
@@ -179,8 +199,14 @@ def end_session(db, token: str | None):
 
 
 def create_account(db, email: str, name: str, role: str) -> dict:
-    return one(db, "INSERT INTO accounts(email, name, role) VALUES (%s,%s,%s) RETURNING *",
-               (clean_email(email), name.strip(), role))
+    name = " ".join(name.split())
+    if not name.isprintable():
+        raise Refused(422, "bad_text", "Check the name and try again.")
+    person = one(db, """INSERT INTO accounts(email, name, role) VALUES (%s,%s,%s)
+                        ON CONFLICT (lower(email)) DO NOTHING RETURNING *""", (clean_email(email), name, role))
+    if not person:
+        raise Refused(409, "email_used", "That email already has an account.")
+    return person
 
 
 def welcome_link(db, account_id: int) -> str:
@@ -217,7 +243,7 @@ def welcome(db, token: str) -> dict:
     return result
 
 
-def finish_welcome(db, token: str, password: str, code: str) -> str:
+def finish_welcome(db, token: str, password: str, code: str) -> dict:
     link = _welcome(db, token)
     if not 10 <= len(password) <= 200:
         raise Refused(422, "weak_password", "Use at least 10 characters.")
@@ -233,8 +259,9 @@ def finish_welcome(db, token: str, password: str, code: str) -> str:
                (hash_secret(password), sealed, step, link["account_id"]))
     db.execute("DELETE FROM links WHERE account_id=%s", (link["account_id"],))
     db.execute("DELETE FROM sessions WHERE account_id=%s", (link["account_id"],))
+    forgive(db, f"login-email:{link['email'].lower()}")
     audit(db, "password set", link["email"], account_id=link["account_id"])
-    return link["role"]
+    return link
 
 
 # --- counter devices and staff -------------------------------------------------
@@ -245,6 +272,13 @@ def pair_link(db, shop_id: int, label: str) -> str:
                   VALUES (%s, 'pair', %s, %s, now() + make_interval(mins => %s))""",
                (digest(token), shop_id, label, PAIR_MINUTES))
     return token
+
+
+def cancel_pair_links(db, account_id: int, shop_id: int | None = None):
+    """When someone loses access, so do the unused pairing links for their shops."""
+    db.execute("""DELETE FROM links WHERE kind='pair' AND shop_id IN (
+        SELECT shop_id FROM account_shops WHERE account_id=%s AND (%s::bigint IS NULL OR shop_id=%s))""",
+               (account_id, shop_id, shop_id))
 
 
 def pair(db, token: str) -> str:
@@ -284,11 +318,16 @@ def staff_login(device_token, staff_id: int, pin: str) -> tuple[str, int]:
         device = device_for(db, device_token)
     throttle(f"pin:{device['id']}:{staff_id}", 5, 5)
     throttle(f"pin-device:{device['id']}", 25, 5)
+    throttle(f"pin-day:{staff_id}", 30, 24 * 60, "Too many wrong PINs today. Ask the owner to set a new one.")
     with tx() as db:
         who = one(db, "SELECT * FROM staff WHERE id=%s AND shop_id=%s AND active",
                   (staff_id, device["shop_id"]))
         if not check_secret(pin, who["pin_hash"] if who else _NOBODY) or not who:
             raise Refused(401, "bad_pin", "That PIN is incorrect.")
+        if not one(db, "SELECT 1 FROM staff WHERE id=%s AND pin_hash=%s AND active FOR SHARE",
+                   (staff_id, who["pin_hash"])):
+            raise Refused(401, "bad_pin", "That PIN is incorrect.")
+        forgive(db, f"pin-day:{staff_id}", hits=1)  # Only wrong ones count toward the day.
         forgive(db, f"pin:{device['id']}:{staff_id}")
         forgive(db, f"pin-device:{device['id']}")
         sweep(db)
