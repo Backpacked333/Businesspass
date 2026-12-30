@@ -50,6 +50,7 @@ const ICONS = {
   gift: 'M4 11.5h16V20a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM3 7.500h18v4H3zM12 7.500V21M12 7.500C11 4 9.500 3 8 3a2.200 2.200 0 0 0 0 4.500zM12 7.500C13 4 14.500 3 16 3a2.200 2.200 0 0 1 0 4.500z',
   copy: 'M9 9h12v12H9zM5 15H3V3h12v2',
   cross: 'M5 5l14 14M19 5 5 19',
+  swap: 'M4 8h14l-4-4M20 16H6l4 4',
   plus: 'M12 5v14M5 12h14',
   back: 'M22 12H3m7-7-7 7 7 7',
 }
@@ -210,8 +211,8 @@ export function shareLink(title, text, url, qr) {
     h('button', {className: 'secondary', type: 'button', onclick: () => copy(url, 'Link copied')}, icon('copy'), 'Copy link')))
 }
 
-export const qrImage = (svg, alt) =>
-  h('div', {className: 'qr'}, h('img', {src: `data:image/svg+xml,${encodeURIComponent(svg)}`, alt}))
+const svgUrl = svg => `data:image/svg+xml,${encodeURIComponent(svg)}`
+export const qrImage = (svg, alt) => h('div', {className: 'qr'}, h('img', {src: svgUrl(svg), alt}))
 
 // --- colors ------------------------------------------------------------------
 
@@ -244,6 +245,13 @@ export function paint(node, shop) {
   for (const [name, value] of Object.entries({brand: shop.color, 'on-brand': text, shade, accent, 'accent-text': reads >= 4.5 ? accent : text, 'on-accent': textOn(accent),
     button, 'on-button': textOn(button)})) node.style.setProperty(`--${name}`, value)
   return node
+}
+
+/** Tint the phone's own status bar to match the page. */
+export function tintBar() {
+  let meta = $('meta[name=theme-color]')
+  if (!meta) document.head.append(meta = h('meta', {name: 'theme-color'}))
+  meta.setAttribute('content', getComputedStyle(document.body).backgroundColor)
 }
 
 export const logoUrl = shop => `/api/shops/${shop.slug}/logo?v=${shop.logo_tag}`
@@ -293,6 +301,30 @@ function pointsView(shop, card, brief, before) {
         h('div', {className: 'meter', 'aria-hidden': 'true'}, bar))
     })),
     card.code && h('div', {className: 'balance'}, h('span', {}, `Card ${card.code.slice(-4)}`))), shop)
+}
+
+/** A small shower of stamps when someone earns a reward. */
+export function celebrate(shop) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const burst = paint(h('div', {className: 'burst', 'aria-hidden': 'true'}, Array.from({length: 22}, (_, n) => {
+    const piece = h('i', {}, seal())
+    for (const [name, value] of Object.entries({left: `${4 + 92 * ((n * 7) % 22) / 21}%`, '--size': `${22 + (n * 13) % 30}px`,
+      '--turn': `${(n % 2 ? 1 : -1) * (120 + (n * 47) % 200)}deg`, '--wait': `${(n * 61) % 500}ms`, '--drift': `${((n * 29) % 80) - 40}px`}))
+      piece.style.setProperty(name, value)
+    return piece
+  })), shop)
+  document.body.append(burst)
+  setTimeout(() => burst.remove(), 3200)
+}
+
+/** What the printed sign looks like. sign.py draws the real one. */
+export function signView(shop, qr, address) {
+  const first = shop.prizes?.[0]
+  return paint(h('figure', {className: 'sign', role: 'img', 'aria-label': `Preview of the ${shop.name} sign`},
+    h('div', {className: 'sign-top'}, engraving(shop.slug), passHead(shop), h('b', {}, shop.kind === 'points' ? 'Earn points' : shop.reward),
+      h('span', {}, shop.kind === 'points' ? `${points(shop.points_per_dollar)} per $1.${first ? ` ${first.name} at ${points(first.cost)}` : ''}` : `after ${shop.goal} visits`)),
+    h('div', {className: 'sign-foot'}, h('img', {src: svgUrl(qr), alt: ''}), h('div', {}, h('b', {}, 'Scan to get your card'), h('span', {}, 'Point your phone’s camera at the code.')),
+      h('small', {}, address))), shop)
 }
 
 export const spaced = code => code.replace(/(.{4})(?=.)/g, '$1 ')

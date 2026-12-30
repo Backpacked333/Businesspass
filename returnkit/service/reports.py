@@ -24,6 +24,18 @@ def totals(db, shop_id: int) -> dict:
     return result
 
 
+def month(db, shop_id: int) -> dict:
+    """The last 30 days beside the 30 before them. `before` is null until the shop is 60 days old."""
+    return one(db, f"""SELECT
+        count(*) FILTER (WHERE e.created_at > now() - interval '30 days')::int AS visits,
+        CASE WHEN (SELECT created_at FROM shops WHERE id=%(s)s) <= now() - interval '60 days'
+             THEN count(*) FILTER (WHERE e.created_at <= now() - interval '30 days')::int END AS before,
+        (SELECT count(*) FROM members WHERE shop_id=%(s)s AND joined_at > now() - interval '30 days')::int AS joined,
+        (SELECT count(*) FROM members WHERE shop_id=%(s)s AND marketing_at IS NOT NULL AND email <> '')::int AS marketing
+        FROM events e WHERE e.shop_id=%(s)s AND e.action='visit' AND e.created_at > now() - interval '60 days'
+          AND {LIVE}""", {"s": shop_id})
+
+
 def daily(db, shop_id: int, timezone: str, days: int = 30) -> list:
     """Visits per day in the shop's own time zone, including days with none."""
     return rows(db, f"""
@@ -54,7 +66,7 @@ def all_shops(db, account: dict) -> list:
         SELECT s.slug, s.name, s.status, s.kind, s.color, s.accent, s.logo_tag, s.created_at,
                coalesce(m.members, 0) AS members, coalesce(m.visitors, 0) AS visitors,
                coalesce(m.repeaters, 0) AS repeaters, coalesce(v.week, 0) AS visits_7,
-               coalesce(v.month, 0) AS visits_30, coalesce(v.redeemed, 0) AS redeemed_30, v.last_visit,
+               coalesce(v.month, 0) AS visits_30, coalesce(v.redeemed, 0) AS redeemed_30, v.last_visit, t.trend,
                s.status = 'active' AND s.created_at < now() - make_interval(days => {QUIET_DAYS})
                  AND coalesce(v.week, 0) = 0 AS quiet
         FROM shops s
@@ -68,6 +80,11 @@ def all_shops(db, account: dict) -> list:
                    count(*) FILTER (WHERE action='redeem' AND created_at > now() - interval '30 days')::int AS redeemed,
                    max(created_at) FILTER (WHERE action='visit') AS last_visit
             FROM events e WHERE e.shop_id = s.id AND {LIVE}) v ON true
+        CROSS JOIN LATERAL (
+            SELECT array_agg((SELECT count(*) FROM events e WHERE e.shop_id = s.id AND e.action = 'visit' AND {LIVE}
+                       AND e.created_at > now() - make_interval(days => n + 1)
+                       AND e.created_at <= now() - make_interval(days => n))::int ORDER BY n DESC) AS trend
+            FROM generate_series(0, 13) n) t
         WHERE %s OR EXISTS (SELECT 1 FROM account_shops g WHERE g.shop_id = s.id AND g.account_id = %s)
         ORDER BY lower(s.name), s.id""", (account["role"] == "operator", account["id"]))
 

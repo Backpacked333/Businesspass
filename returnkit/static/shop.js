@@ -1,6 +1,6 @@
 // The customer's page: join, then show the card.
-import {$, api, ApiError, ask, cardView, copy, dialog, failure, field, form, h, icon, link, paint, primary,
-  newKey, qrImage, show, spaced, tick, toast} from './ui.js'
+import {$, api, ApiError, ask, cardView, celebrate, copy, dialog, failure, field, form, h, icon, link, paint, primary,
+  newKey, qrImage, show, spaced, tick, tintBar, toast} from './ui.js'
 
 const slug = location.pathname.split('/')[2]
 const url = `/api/shops/${slug}`
@@ -47,6 +47,7 @@ function render(data) {
   last = card
   document.title = `${shop.name} loyalty card`
   paint(document.body, shop)
+  tintBar()
   shown = JSON.stringify(card)
   if (card) return renderCard(shop, card, before)
   if (shop.status === 'paused') return show(ticket(cardView(shop, {}),
@@ -101,6 +102,16 @@ function renderCard(shop, card, before) {
     h('p', {className: 'fine'}, 'Keep the link private. Anyone who has it can use your card.'))
   view.lastChild.classList.add('center')
   show(view, links(shop))
+  const cheapest = Math.min(...(shop.prizes ?? []).map(prize => prize.cost))
+  if (before && (card.rewards > before.rewards || before.points < cheapest && card.points >= cheapest)) celebrate(shop)
+  stayLit()
+}
+
+/** Keep the screen on while the code is being held up to a scanner. */
+let lamp
+async function stayLit() {
+  if (lamp && !lamp.released || document.hidden) return
+  lamp = await navigator.wakeLock?.request('screen').catch(() => null)
 }
 
 async function save(shop, privateLink) {
@@ -137,6 +148,7 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
     watch()
     refresh()
+    if (lamp) stayLit()
   }
 })
 addEventListener('hashchange', () => { if (location.hash.length > 1) start() })

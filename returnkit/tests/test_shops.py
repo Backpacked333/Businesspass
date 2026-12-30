@@ -134,3 +134,18 @@ class Shops(Case):
         self.sql("UPDATE shops SET created_at = created_at - interval '20 days'")
         row, = web.get("/api/home")["shops"]
         self.assertEqual((row["visits_7"], row["visits_30"], row["quiet"]), (0, 2, True))
+
+    def test_trends(self):
+        shop = self.shop()
+        web, till = self.owner(shop), self.counter(shop)
+        ana, bo = self.member(shop)["code"], self.member(shop, email="bo@example.com")["code"]
+        till.stamp(ana), till.stamp(bo)
+        till.undo(till.stamp(bo, override=True)["event_id"])
+        # A shop too new to compare says so, rather than claiming growth from nothing.
+        self.assertEqual(web.get("/api/manage/juniper")["month"], {"visits": 2, "before": None, "joined": 2, "marketing": 0})
+        row, = web.get("/api/home")["shops"]
+        self.assertEqual(row["trend"], [0] * 13 + [2])
+        self.sql("UPDATE shops SET created_at = created_at - interval '61 days'")
+        self.sql("UPDATE members SET joined_at = joined_at - interval '40 days'")
+        self.sql("UPDATE events SET created_at = created_at - interval '40 days' WHERE member_id = (SELECT min(id) FROM members)")
+        self.assertEqual(web.get("/api/manage/juniper")["month"], {"visits": 1, "before": 1, "joined": 0, "marketing": 0})

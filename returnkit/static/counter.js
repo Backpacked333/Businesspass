@@ -1,6 +1,6 @@
 // The shop's counter: pair the device, choose who is working, then scan.
-import {$, api, ApiError, ask, cardView, failure, field, form, h, icon, link, newKey, paint, primary, qrImage, show,
-  points, spaced} from './ui.js'
+import {$, api, ApiError, ask, cardView, celebrate, failure, field, form, h, icon, link, newKey, paint, primary, qrImage, show as put,
+  points, spaced, tintBar} from './ui.js'
 
 const PENDING = 'pending'  // An action whose reply never arrived. Survives a reload.
 let state, stream, looping = false, undoTimer
@@ -35,6 +35,28 @@ async function start() {
   scanScreen()
 }
 
+/** Every screen starts plain. Only a finished stamp, points or reward fills the display with color. */
+const show = (...parts) => {
+  document.body.classList.remove('won')
+  tintBar()
+  put(...parts)
+}
+
+/** Big keys for touch screens. The device's own keyboard stays closed, and a real one still works. */
+function keypad(input, decimal = false) {
+  input.inputMode = 'none'
+  const press = key => {
+    const next = key ? input.value + key : input.value.slice(0, -1)
+    if (next.length > input.maxLength || decimal && !/^\d{0,5}(\.\d{0,2})?$/.test(next)) return
+    input.value = next
+    input.dispatchEvent(new Event('input', {bubbles: true}))
+  }
+  const key = (label, value, name) => h('button', {type: 'button', 'aria-label': name, onpointerdown: event => event.preventDefault(),
+    onclick: () => press(value)}, label)
+  return h('div', {className: 'keypad', role: 'group', 'aria-label': 'Number pad'}, [...'123456789'].map(n => key(n, n)),
+    decimal ? key('.', '.', 'Point') : h('span'), key('0', '0'), key(icon('back'), '', 'Delete'))
+}
+
 const panel = (...children) => h('section', {className: 'panel'}, children)
 
 function pairScreen(token) {
@@ -66,10 +88,10 @@ function staffScreen() {
 }
 
 function pinScreen(person) {
-  show(panel(h('h1', {}, `Hi, ${person.name}`), form([
-    field('PIN', 'pin', {type: 'password', inputmode: 'numeric', pattern: '[0-9]{4,6}', maxlength: '6', required: true,
-      autocomplete: 'off', title: '4 to 6 digits'}),
-    primary('Sign in'),
+  const entry = field('PIN', 'pin', {type: 'password', inputmode: 'numeric', pattern: '[0-9]{4,6}', maxlength: '6', required: true,
+      autocomplete: 'off', title: '4 to 6 digits'})
+  show(panel(h('div', {className: 'greet'}, h('span', {className: 'face', 'aria-hidden': 'true'}, [...person.name][0]), h('h1', {}, `Hi, ${person.name}`)), form([
+    entry, keypad(entry.querySelector('input')), primary('Sign in'),
   ], async ({pin}) => {
     await api('/api/counter/login', {staff_id: person.id, pin})
     await start()
@@ -260,13 +282,13 @@ function amountScreen(card, problem = '', extra = {}) {
     }})
   show(card.points !== undefined && cardView(state.shop, card, true), panel(h('h1', {}, 'Add points'),
     problem && h('p', {className: 'error', role: 'alert'}, problem),
-    form([amount, require_receipt && receiptField(), add],
+    form([require_receipt && receiptField(), amount, keypad(amount.querySelector('input'), true), add],
       ({amount, receipt = ''}) => visit(card, {amount, receipt})),
     affordable.length > 0 && h('section', {className: 'use'}, h('h2', {}, 'Or use a reward'), affordable.map(prize =>
       h('button', {className: 'secondary', type: 'button', onclick: () => confirmReward(card, prize)}, h('span', {}, prize.name), points(prize.cost)))),
     next && card.points !== undefined && h('p', {}, `${points(next.cost - card.points)} more for ${next.name}.`),
     link('Cancel', () => scanScreen())))
-  $('input').focus()
+  $('[name=amount]').focus()
 }
 
 function confirmReward(card, prize, problem = '') {
@@ -304,6 +326,10 @@ function doneScreen(title, text, result) {
     result.earned && h('button', {className: 'secondary', type: 'button', onclick: () => confirmReward(result.card)}, 'Use it now'),
     affordable && h('button', {className: 'secondary', type: 'button', onclick: () => amountScreen(result.card)}, 'Use a reward'),
     undo))
+  document.body.classList.toggle('won', Boolean(undo))
+  tintBar()
+  navigator.vibrate?.(result.earned ? [40, 60, 40, 60, 120] : 40)
+  if (result.earned) celebrate(state.shop)
   if (!undo) return
   const ends = Date.now() + state.undo_seconds * 1000
   const count = () => {

@@ -580,7 +580,8 @@ def create_app() -> FastAPI:
             account, shop = auth.require_shop(db, token_of(request), slug)
             details = shops.settings(db, shop)
             return {"account": account, "shop": details, "sign_problem": sign.problem(details), "url": f"{base_url(request)}/s/{slug}",
-                    "totals": reports.totals(db, shop["id"]),
+                    "totals": reports.totals(db, shop["id"]), "month": reports.month(db, shop["id"]),
+                    "join_qr": sign.qr_svg(f"{base_url(request)}/s/{slug}"),
                     "daily": reports.daily(db, shop["id"], shop["timezone"]),
                     "recent": reports.recent(db, shop["id"]),
                     "staff": auth.staff_list(db, shop["id"]),

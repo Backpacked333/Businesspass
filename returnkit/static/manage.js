@@ -1,5 +1,5 @@
 // One shop: how it's doing, the counter, members and settings.
-import {$, api, ask, copy, dialog, dollars, engraving, failure, field, form, h, icon, link, paint, points, primary, shareLink, show, signIn, tick,
+import {$, api, ask, copy, dialog, dollars, engraving, failure, field, form, h, icon, link, paint, points, primary, shareLink, show, signIn, signView, tick,
   toast} from './ui.js'
 import {brandFields, number, percent, preview, shopValues, timezones} from './fields.js'
 
@@ -52,21 +52,30 @@ addEventListener('hashchange', () => { if (data) render() })
 // --- overview --------------------------------------------------------------------
 
 function overview() {
-  const {totals, daily, recent, devices, staff} = data
+  const {totals, month, daily, recent, devices, staff} = data
   const setUp = devices.length && staff.some(person => person.active)
   return [
     !setUp && h('section', {className: 'panel'}, h('h2', {}, 'Get ready to open'), h('ol', {className: 'steps'},
       h('li', {}, 'Check the card, reward and logo under ', h('a', {href: '#shop'}, 'Shop'), '.'),
       h('li', {}, 'Add your team and a counter device under ', h('a', {href: '#counter'}, 'Counter'), '.'),
       h('li', {}, 'Print the sign from the same page and put it where customers pay.'))),
-    h('div', {className: 'board'}, h('dl', {className: 'tiles'}, [['Members', number(totals.members)], ['Visits', number(totals.visits)],
-      ['Repeat rate', percent(totals.repeaters, totals.visitors)], ['Rewards used', number(totals.redeemed)]]
-      .map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value)))), chart(daily)),
+    h('div', {className: 'board'}, h('dl', {className: 'tiles'}, [
+      ['Members', number(totals.members), month.joined && month.joined < totals.members ? `${number(month.joined)} new in 30 days` : ''],
+      ['Visits, 30 days', number(daily.reduce((sum, day) => sum + day.visits, 0)), change30(month)],
+      ['Repeat rate', percent(totals.repeaters, totals.visitors), ''],
+      ['Rewards used', number(totals.redeemed), totals.rewards_ready ? `${number(totals.rewards_ready)} waiting to be used` : '']].map(figure)), chart(daily)),
     h('p', {className: 'fine'}, 'Repeat rate is the share of visiting customers who have come back at least once.',
       data.shop.kind === 'points' && ` ${dollars(totals.sales_cents)} in sales recorded with cards. ${number(totals.members_ready)} ${
-        totals.members_ready === 1 ? 'member has' : 'members have'} enough points for a reward.`,
-      totals.rewards_ready > 0 && ` ${number(totals.rewards_ready)} earned ${totals.rewards_ready === 1 ? 'reward is' : 'rewards are'} waiting to be used.`),
+        totals.members_ready === 1 ? 'member has' : 'members have'} enough points for a reward.`),
     activity(recent)]
+}
+
+const figure = ([label, value, note]) => h('div', {}, h('dt', {}, label), h('dd', {}, value, note && h('small', {}, note)))
+
+function change30({visits, before}) {
+  if (!before) return ''
+  const share = Math.round(100 * (visits - before) / before)
+  return share ? `${number(Math.abs(share))}% ${share > 0 ? 'more' : 'fewer'} than the 30 days before` : 'The same as the 30 days before'
 }
 
 const day = (text, options) => new Date(`${text}T00:00:00Z`).toLocaleDateString(undefined, {timeZone: 'UTC', ...options})
@@ -118,18 +127,36 @@ function chart(daily) {
         h('td', {}, number(d.visits))))))))
 }
 
-function activity(recent) {
+const FIRST = 8  // Rows of activity shown before asking for more.
+
+function activity(recent, all = false) {
   const what = event => event.action === 'redeem' ? event.prize ? `Used: ${event.prize}` : 'Reward used'
     : event.points ? `${points(event.points)} added`
     : event.action === 'replace' ? 'Card replaced'
     : event.earned ? 'Stamp added, reward earned' : 'Stamp added'
-  return h('section', {}, h('h2', {}, 'Recent activity'), recent.length ? h('ul', {className: 'activity'}, recent.map(event =>
-    h('li', {className: event.undone ? 'undone' : ''}, h('span', {}, what(event),
+  const mark = event => event.action === 'redeem' || event.earned ? 'gift' : event.action === 'replace' ? 'swap' : 'tick'
+  const at = (event, options) => new Date(event.created_at).toLocaleString(undefined, {timeZone: data.shop.timezone, ...options})
+  const today = {weekday: 'long', month: 'long', day: 'numeric'}
+  const days = new Map()
+  for (const event of all ? recent : recent.slice(0, FIRST)) {
+    const date = at(event, today)
+    days.set(date, [...days.get(date) ?? [], event])
+  }
+  const now = at({created_at: Date.now()}, today)
+  const node = h('section', {}, h('h2', {}, 'Recent activity'), recent.length ? [...days].map(([date, events]) => h('div', {className: 'day'},
+    h('h3', {}, date === now ? 'Today' : date), h('ul', {className: 'activity'}, events.map(event =>
+    h('li', {className: [event.undone && 'undone', mark(event)].filter(Boolean).join(' ')}, h('i', {'aria-hidden': 'true'}, icon(mark(event))), h('span', {}, what(event),
       event.undone && h('span', {className: 'badge'}, 'Undone'), event.override && h('span', {className: 'badge warn'}, data.shop.kind === 'points' ? 'Soon after another' : 'Extra stamp')),
     h('small', {}, [`Card ${event.card}`, event.amount_cents && dollars(event.amount_cents), event.staff, event.receipt && `Receipt ${event.receipt}`,
-      new Date(event.created_at).toLocaleString(undefined, {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
-        timeZone: data.shop.timezone})].filter(Boolean).join(' · ')))))
-    : h('p', {}, 'Visits and rewards show up here as they happen.'))
+      at(event, {hour: 'numeric', minute: '2-digit'})].filter(Boolean).join(' · ')))))))
+    : h('p', {}, 'Visits and rewards show up here as they happen.'),
+    !all && recent.length > FIRST && link(`Show ${recent.length - FIRST} more`, () => {
+      const full = activity(recent, true)
+      node.replaceWith(full)
+      full.tabIndex = -1
+      full.focus({preventScroll: true})
+    }, {className: 'link more'}))
+  return node
 }
 
 // --- counter ---------------------------------------------------------------------
@@ -137,15 +164,16 @@ function activity(recent) {
 function counter() {
   const {staff, devices} = data
   return [
-    h('section', {}, h('h2', {}, 'Counter sign'), h('p', {}, 'Customers scan it to join. Print it and put it where they pay.'),
+    h('section', {className: 'panel show-sign'}, h('div', {}, h('h2', {}, 'Counter sign'), h('p', {}, 'Customers scan it to join. Print it and put it where they pay.'),
       data.sign_problem && h('p', {className: 'notice'}, data.sign_problem),
       h('p', {className: 'buttons'}, !data.sign_problem && [
         h('a', {className: 'secondary', href: `${base}/sign.pdf?size=letter`}, 'Download US Letter'),
         h('a', {className: 'secondary', href: `${base}/sign.pdf?size=a5`}, 'Download A5')],
         h('button', {className: 'secondary', type: 'button', onclick: () => copy(data.url, 'Join link copied')}, icon('copy'), 'Copy join link'))),
+      !data.sign_problem && signView(data.shop, data.join_qr, data.url.replace(/^https?:\/\//, ''))),
     h('section', {}, h('div', {className: 'title'}, h('h2', {}, 'Team'),
       h('button', {className: 'secondary', type: 'button', onclick: () => staffForm()}, 'Add someone')),
-    staff.length ? staff.map(person => h('div', {className: 'row'}, h('div', {}, h('strong', {}, person.name),
+    staff.length ? staff.map(person => h('div', {className: 'row'}, h('span', {className: 'face', 'aria-hidden': 'true'}, [...person.name][0]), h('div', {className: 'who'}, h('strong', {}, person.name),
       !person.active && h('small', {}, 'Can’t sign in')), h('div', {className: 'actions'},
       person.active && link('Change PIN', () => staffForm(person)),
       link(person.active ? 'Turn off' : 'Turn on', () => change(`/staff/${person.id}`, {active: !person.active},
@@ -196,11 +224,14 @@ function members() {
         await change(`/members/${member.id}/erase`, {}, 'Details erased')
       }))) : [h('p', {}, 'No card matches that.')])
   }
-  return [h('section', {}, h('h2', {}, 'Find a member'), h('p', {}, 'For requests to remove someone’s details. To replace a lost card, use the counter.'),
+  const {totals, month} = data
+  return [h('dl', {className: 'tiles strip'}, [['Members', number(totals.members)], ['Came back at least once', number(totals.repeaters)],
+    ['Said yes to offers', number(month.marketing)], data.shop.kind === 'points' ? ['Can use a reward', number(totals.members_ready)] : ['Rewards waiting', number(totals.rewards_ready)]].map(figure)),
+  h('div', {className: 'halves'}, h('section', {className: 'panel'}, h('h2', {}, 'Find a member'), h('p', {}, 'For requests to remove someone’s details. To replace a lost card, use the counter.'),
       form([field('Email or card code', 'who', {required: true, maxlength: '254', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false'}), primary('Find')], find, {className: 'short'}), results),
-    h('section', {}, h('h2', {}, 'Marketing list'),
+    h('section', {className: 'panel'}, h('h2', {}, 'Marketing list'),
       h('p', {}, 'Only people who ticked the box to get your offers. Give everyone you email a way to stop.'),
-      h('p', {}, h('a', {className: 'secondary', href: `${base}/consent.csv`}, 'Download the list')))]
+      h('p', {}, h('a', {className: 'secondary', href: `${base}/consent.csv`}, 'Download the list'))))]
 }
 
 // --- settings --------------------------------------------------------------------

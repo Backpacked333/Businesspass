@@ -16,7 +16,7 @@ body { margin: 0; font-size: 1rem; line-height: 1.5; overflow-wrap: anywhere; mi
 h1, h2, p, dl, dd, ul, ol, fieldset { margin: 0; padding: 0 }
 h1, h2, legend { font-weight: 650; font-stretch: 115%; letter-spacing: -.03em; line-height: 1.08; text-wrap: balance }
 h1 { font-size: clamp(1.75rem, 5.4vw, 2.5rem) }
-h1:focus { outline: none }
+h1:focus, section:focus { outline: none }
 h2, legend { font-size: 1.3125rem }
 p { color: var(--muted); text-wrap: pretty }
 small { display: block; color: var(--muted); font-size: .875rem; font-weight: 400 }
@@ -189,6 +189,46 @@ summary::-webkit-details-marker { display: none }
   .counter main:has(> .pass) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start }
 }
 
+/* A tablet by the till: everything in the middle of the screen. */
+.keypad { display: none }
+@media (any-pointer: coarse) {
+  .keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; touch-action: manipulation; user-select: none }
+  .keypad button { display: grid; place-items: center; min-height: 60px; border-radius: 18px; background: var(--field); font-size: 1.625rem; font-weight: 600; font-stretch: 112% }
+  .keypad button:active { background: var(--button); color: var(--on-button) }
+}
+.greet { display: flex; align-items: center; gap: 14px }
+.greet .face { width: 52px; height: 52px; font-size: 1.375rem }
+.counter input[name=pin] { min-height: 64px; font-size: 1.75rem; letter-spacing: .35em; text-align: center }
+@media (max-width: 819px) {
+  .counter main:has(.keypad) { gap: 14px; padding-top: 8px }
+  .counter main:has(.keypad) > .pass { padding: 16px 20px }
+  .counter main:has(.keypad) > .pass h2 { margin: 6px 0 0; font-size: 1.625rem }
+  .counter main:has(.keypad) > .pass :is(em, .balance) { display: none }
+}
+@media (min-width: 820px) and (max-height: 860px) {
+  .counter .keypad { gap: 8px }
+  .counter .keypad button { min-height: 50px }
+  .counter input[name=amount], .counter input[name=pin] { min-height: 60px }
+  .counter main { padding-block: 8px }
+  .counter .panel:has(.keypad) { gap: 12px; padding-block: 24px }
+}
+@media (min-width: 600px) and (min-height: 700px) {
+  .counter main { align-content: center; padding-bottom: 12vh }
+}
+
+/* Done: the whole screen says so, readable from across the counter. */
+.counter.won { background: var(--brand); color: var(--on-brand); --muted: var(--on-brand); --focus: var(--on-brand) }
+.won .panel { background: none; box-shadow: none; padding-inline: 0; padding-top: 12px }
+.won .pass { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-brand) 32%, #0000), 0 30px 60px -30px #000a }
+.won .done { flex-wrap: wrap; font-size: clamp(2.25rem, 10vw, 3.5rem); font-weight: 700; font-stretch: 122%; letter-spacing: -.045em }
+.won .done svg { background: var(--accent); color: var(--on-accent) }
+.won .panel > p { font-size: 1.1875rem }
+.won .primary { min-height: 64px; background: var(--on-brand); color: var(--brand); font-size: 1.125rem }
+
+.burst { position: fixed; inset: 0; z-index: 8; overflow: hidden; pointer-events: none; color: var(--accent) }
+.burst i { position: absolute; top: -60px; width: var(--size) }
+.burst svg { display: block; width: 100%; height: auto }
+
 /* Sign-in */
 .login main { max-width: none; padding: 0; gap: 0; grid-template-columns: minmax(0, 1fr); align-content: stretch }
 .login .panel { width: 100%; max-width: 440px; margin: 0 auto; padding: 32px var(--space) 48px; align-content: center }
@@ -229,21 +269,53 @@ summary::-webkit-details-marker { display: none }
 .board .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)) }
 .board .tiles div { justify-content: space-between; flex-direction: column; background: var(--field); border-radius: 24px; padding: 22px; min-height: 150px }
 .board .tiles dd { font-size: clamp(1.75rem, 3.4vw, 2.5rem) }
+.tiles dd small { margin-top: 8px; font-size: .8125rem; font-weight: 500; font-stretch: 100%; letter-spacing: 0; line-height: 1.35 }
+.halves { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px }
+.trend { display: inline-flex; align-items: flex-end; gap: 2px; width: 82px; height: 28px; vertical-align: middle }
+.trend i { flex: 1; min-height: 2px; border-radius: 1.5px; background: var(--button) }
+.show-sign { grid-template-columns: minmax(0, 1fr) 270px; align-items: center; gap: 28px }
+.show-sign > div { display: grid; gap: 16px }
+.sign { container-type: inline-size; width: min(270px, 100%); aspect-ratio: 8.5 / 11; margin: 0; display: grid; grid-template-rows: 53fr 47fr; background: #fff; color: #14140f; border-radius: 4px; overflow: hidden; box-shadow: 0 2px 4px #0002, 0 26px 40px -22px #0009; rotate: 2deg }
+.sign b, .sign span { display: block }
+.sign-top { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; padding: 8cqw 8cqw 6cqw; background: var(--brand); color: var(--on-brand) }
+.sign-top .pass-head { min-height: 0; font-size: 5cqw; gap: 3cqw }
+.sign-top .pass-head img { width: 13cqw; height: 13cqw; border-radius: 0 }
+.sign-top > b { margin-top: auto; font-size: 12.5cqw; font-weight: 720; font-stretch: 120%; line-height: 1; letter-spacing: -.02em }
+.sign-top > span { margin-top: 2.5cqw; color: var(--accent); font-size: 4.6cqw; font-weight: 600 }
+.sign-foot { display: grid; grid-template-columns: 48cqw 1fr; gap: 2cqw 4cqw; align-content: center; padding: 0 6cqw 0 4cqw }
+.sign-foot img { display: block; width: 100% }
+.sign-foot b { margin-top: 6cqw; font-size: 6.4cqw; font-weight: 720; font-stretch: 118%; line-height: 1.05 }
+.sign-foot span { margin-top: 2cqw; font-size: 3.2cqw; line-height: 1.35 }
+.sign-foot small { grid-column: 1 / -1; padding-left: 4cqw; font-size: 2.8cqw }
 .board .chart { background: var(--field); border-radius: 24px; padding: clamp(20px, 2.6vw, 30px); grid-row: 1; display: grid; align-content: space-between; gap: 12px }
 .tabs { display: flex; gap: clamp(14px, 4vw, 34px); overflow-x: auto }
 .tabs a { white-space: nowrap; display: flex; align-items: center; min-height: 52px; padding-inline: 1px; text-decoration: none; font-weight: 550; border-bottom: 4px solid transparent; outline-offset: -3px }
-.tabs a:hover { border-color: color-mix(in srgb, currentColor 40%, #0000) }
+.tabs a:hover:not([aria-current]) { border-color: color-mix(in srgb, currentColor 40%, #0000) }
 .tabs [aria-current] { font-weight: 700; border-color: currentColor }
 .steps { padding-left: 1.3em; display: grid; gap: 8px }
 .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 24px; min-height: 68px; padding-block: 10px; border-bottom: 1px solid var(--line) }
 .row strong { font-weight: 600 }
+.row > .who { margin-right: auto }
+.row:has(.face) { column-gap: 14px }
 .actions { display: flex; flex-wrap: wrap; gap: 0 22px }
 .badge { display: inline-block; margin-left: 10px; padding: 3px 11px; border-radius: 99px; background: #e4e4df; color: var(--ink); font: 600 .8125rem/1.5 "Mona Sans", -apple-system, "Segoe UI", sans-serif; letter-spacing: 0; white-space: nowrap }
 .badge.warn { background: #fbe3a8; color: #4a3503 }
 .title .badge { margin-left: 0 }
+.day + .day { margin-top: 10px }
+.more { justify-self: start }
+@media (min-width: 900px) {
+  .day { display: grid; grid-template-columns: 220px minmax(0, 1fr) }
+  .day + .day { margin-top: 0 }
+  .day h3 { padding-block: 16px }
+}
+.day h3 { margin: 0; font-size: .9375rem; font-weight: 600; color: var(--muted); padding-block: 10px 2px }
 .activity { list-style: none }
-.activity li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 24px; padding-block: 14px; border-bottom: 1px solid var(--line); font-weight: 550 }
-.undone > span:first-child { color: var(--muted); font-weight: 400 }
+.activity i { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--field) }
+.activity i svg { width: 17px; height: 17px; stroke-width: 2.2 }
+.activity .gift i { background: var(--button); color: var(--on-button) }
+.activity .undone i { opacity: .5 }
+.activity li { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 2px 14px; padding-block: 10px; border-bottom: 1px solid var(--line); font-weight: 550 }
+.undone > span { color: var(--muted); font-weight: 400 }
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 400px); gap: clamp(28px, 6vw, 88px); align-items: start }
 .preview { position: sticky; top: 28px; display: grid; gap: 14px }
 table { border-collapse: collapse; width: 100% }
@@ -288,7 +360,12 @@ dialog > div { display: grid; gap: 14px }
   dialog { margin-bottom: 12px }
   .split { grid-template-columns: minmax(0, 1fr) }
   .preview { position: static; order: -1 }
-  .hero .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 14px }
+  .hero .tiles, .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 14px }
+  .show-sign { grid-template-columns: minmax(0, 1fr); justify-items: center }
+  .show-sign > div { justify-self: stretch }
+  .activity li { grid-template-columns: 34px minmax(0, 1fr) }
+  .activity i { grid-row: span 2; align-self: start }
+  .activity small { grid-column: 2 }
   .stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
   .stack tr { display: block; padding: 18px; margin-bottom: 12px; border-radius: 22px; background: var(--field) }
   .stack :is(th, td) { display: flex; align-items: center; justify-content: space-between; gap: 16px; border: 0; padding: 4px 0 }
@@ -309,6 +386,10 @@ dialog > div { display: grid; gap: 14px }
   .stamp.fresh svg { animation: press .55s .25s cubic-bezier(.2, 1.4, .4, 1) backwards }
   .ready.fresh { animation: rise .5s .2s ease-out backwards }
   .meter .fresh { animation: fill .9s .2s cubic-bezier(.2, .8, .2, 1) backwards }
+  .counter main > .panel { animation: slide .28s ease-out }
+  @keyframes slide { from { transform: translateY(18px) } }
+  .burst i { animation: fall 2.3s var(--wait) cubic-bezier(.3, .2, .7, 1) backwards }
+  @keyframes fall { from { transform: none } 85% { opacity: 1 } to { transform: translate(var(--drift), calc(100vh + 120px)) rotate(var(--turn)); opacity: 0 } }
   dialog { animation: rise .24s ease-out }
   @keyframes press { from { transform: scale(1.9); opacity: 0 } 60% { opacity: 1 } }
   @keyframes rise { from { transform: translateY(18px); opacity: 0 } }

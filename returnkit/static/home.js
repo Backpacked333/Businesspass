@@ -51,18 +51,28 @@ function render({shops, accounts}, operator) {
     operator && people(accounts))
 }
 
+/** Visits a day as small bars. The numbers beside it say the same in words. */
+function trend(shop) {
+  const top = Math.max(1, ...shop.trend)
+  return paint(h('span', {className: 'trend', role: 'img', 'aria-label': `Daily visits, oldest first: ${shop.trend.join(', ')}`}, shop.trend.map(visits => {
+    const bar = h('i')
+    bar.style.height = `${Math.max(6, 100 * visits / top)}%`
+    return bar
+  })), shop)
+}
+
 function shopTable(shops, operator) {
   const cell = (label, value) => h('td', {'data-label': label}, value)
   return h('div', {className: 'scroll'}, h('table', {className: 'stack'},
     h('caption', {className: 'hidden'}, 'Shops'),
-    h('thead', {}, h('tr', {}, ['Shop', 'Members', 'Visits 7 days', 'Visits 30 days', 'Repeat rate', 'Last visit', operator && 'Actions']
+    h('thead', {}, h('tr', {}, ['Shop', 'Members', 'Visits 7 days', 'Visits 30 days', 'Last 14 days', 'Repeat rate', 'Last visit', operator && 'Actions']
       .filter(Boolean).map(label => h('th', {scope: 'col'}, label)))),
     h('tbody', {}, shops.map(shop => h('tr', {},
       h('th', {scope: 'row'}, paint(h('span', {className: 'swatch', 'aria-hidden': 'true'}), shop),
         h('a', {href: `/manage/${shop.slug}`}, shop.name),
         shop.status === 'paused' ? h('span', {className: 'badge'}, 'Paused') : shop.quiet && h('span', {className: 'badge warn'}, 'Quiet')),
       cell('Members', number(shop.members)), cell('Visits, 7 days', number(shop.visits_7)),
-      cell('Visits, 30 days', number(shop.visits_30)), cell('Repeat rate', percent(shop.repeaters, shop.visitors)),
+      cell('Visits, 30 days', number(shop.visits_30)), cell('Last 14 days', trend(shop)), cell('Repeat rate', percent(shop.repeaters, shop.visitors)),
       cell('Last visit', shop.last_visit ? new Date(shop.last_visit).toLocaleDateString(undefined, {month: 'short', day: 'numeric'}) : 'None yet'),
       operator && h('td', {className: 'plain'}, h('div', {className: 'actions'}, link('Invite owner', () => invite(shop)),
         link(shop.status === 'paused' ? 'Resume' : 'Pause', () => pause(shop)))))))))

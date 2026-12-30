@@ -32,13 +32,14 @@ with db.tx() as conn:
                  (market["id"], auth.check_pin("4826")))
     ready["market"] = [auth.pair_link(conn, market["id"], f"Till {n}") for n in range(2)]
     # Three weeks of history, so the dashboard has something to draw.
-    for n in range(40):
-        member = ledger.join(conn, shop, name=f"Member {n}")
-        for visit in range(n % 5):
-            conn.execute("""INSERT INTO events(shop_id, member_id, action, key, visits_delta, stamps_after,
+    joined = [(n, ledger.join(conn, shop, name=f"Member {n}")) for n in range(40)]
+    for ago, n, visit, member in sorted((((n * 7 + visit * 5) % 22 + 1, n, visit, m) for n, m in joined for visit in range(n % 5)),
+                                        key=lambda each: -each[0]):
+        conn.execute("""INSERT INTO events(shop_id, member_id, action, key, visits_delta, stamps_after,
                     rewards_after, visits_after, created_at)
                 VALUES (%s,%s,'visit',%s,1,0,0,%s, now() - make_interval(days => %s, hours => 1))""",
-                         (shop["id"], member["id"], f"history-{n}-{visit}", visit + 1, (n * 7 + visit * 5) % 22 + 1))
+                     (shop["id"], member["id"], f"history-{n}-{visit}", visit + 1, ago))
+    for n, member in joined:
         conn.execute("UPDATE members SET visits=%s WHERE id=%s", (n % 5, member["id"]))
 
 with socket.socket() as probe:

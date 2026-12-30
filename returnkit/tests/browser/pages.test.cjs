@@ -87,6 +87,9 @@ test('owner and operator pages', {timeout: 60000}, async () => {
   await check(setup, 'new-shop')
 
   const owner = await kit.owner()
+  assert.equal(await owner.locator('.activity li').count(), 8)
+  await press(owner, 'Show 12 more')
+  assert.equal(await owner.locator('.activity li').count(), 20)
   const plot = owner.getByRole('slider', {name: /Visits by day/})
   await plot.focus()
   await owner.keyboard.press('ArrowLeft')
@@ -107,7 +110,10 @@ test('points pages', {timeout: 60000}, async () => {
   await type(till, customer.code)
   await sees(till, 'Add points')
   await check(till, 'points-new')
-  await till.getByLabel('Sale total').fill('75.40')
+  // The on-screen number pad types into the box and refuses a third decimal.
+  const pad = till.getByRole('group', {name: 'Number pad'})
+  for (const key of ['7', '6', 'Delete', '5', 'Point', 'Point', '4', '0', '9']) await pad.getByRole('button', {name: key, exact: true}).click()
+  assert.equal(await till.getByLabel('Sale total').inputValue(), '75.40')
   await press(till, 'Add 75 points')
   await sees(till, '75 points added')
   await check(till, 'points-added')
