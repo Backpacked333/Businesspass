@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Returnkit · Local loyalty demo</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M2 12h19m-7-7 7 7-7 7"/></symbol>
+    <symbol id="coffee" viewBox="0 0 24 24"><path d="M2 7h16v4a8 8 0 0 1-16 0ZM18 8h1.5a3 3 0 0 1 0 6H18M3 21h15M7 4V2m5 2V2"/></symbol>
+    <symbol id="studio" viewBox="0 0 24 24"><path d="M12 2 22 21H2ZM8 21 15 8 19 21Z"/></symbol>
+    <symbol id="tick" viewBox="0 0 30 30"><path d="m6 15 6 6L24 9"/></symbol>
+    <symbol id="copy-icon" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H3V5a2 2 0 0 1 2-2h10v2"/></symbol>
+    <symbol id="scan-icon" viewBox="0 0 24 24"><path d="M3 8V3h5M16 3h5v5m0 8v5h-5m-8 0H3v-5M4 12h16"/></symbol>
+    <symbol id="refresh-icon" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-.3 5M20 4v6h-6"/></symbol>
+  </svg>
+  <header>
+    <div class="wrap head">
+      <div class="logo">Returnkit</div>
+      <nav aria-label="View">
+        <button id="mine" aria-pressed="true">My card</button>
+        <button id="staff" aria-pressed="false">Counter</button>
+      </nav>
+      <label class="shop">
+        <svg aria-hidden="true"><use id="shop-icon" href="#coffee"/></svg>
+        <select id="shop" aria-label="Shop">
+          <option value="juniper">Juniper Coffee</option>
+          <option value="forma">Forma Studio</option>
+        </select>
+        <svg aria-hidden="true" viewBox="0 0 20 20"><path d="m4 7 6 6 6-6"/></svg>
+      </label>
+    </div>
+  </header>
+
+  <main>
+    <noscript>Turn on JavaScript to open Returnkit.</noscript>
+    <div class="wrap deck" id="deck">
+      <article id="preview" class="pass" aria-label="Loyalty card" hidden>
+        <svg class="rosette" viewBox="0 0 240 240" aria-hidden="true"></svg>
+        <img id="coffee-art" alt="" hidden>
+        <div class="tag" id="card-label"></div>
+        <h2><span id="first"></span> <em id="second"></em></h2>
+        <div id="stamps" aria-hidden="true"></div>
+        <div class="balance"><span id="progress"></span><span id="fraction"></span></div>
+      </article>
+      <section class="work" aria-label="Card actions" id="work">
+        <div id="loading" role="status">Opening Returnkit…</div>
+        <div id="intro" hidden>
+          <h1 id="offer"></h1>
+          <p>No email or app required.</p>
+          <button class="primary" id="join">Join for free <svg aria-hidden="true"><use href="#arrow"/></svg></button>
+        </div>
+        <section id="member-panel" hidden>
+          <h1>Show at checkout</h1>
+          <div class="qr">
+            <img id="qr" alt="Your member QR code">
+            <p id="qr-error" hidden>QR unavailable. Show the code below instead.</p>
+          </div>
+          <code id="member"></code>
+          <div class="card-tools">
+            <button id="copy"><svg aria-hidden="true"><use href="#copy-icon"/></svg><span>Copy code</span></button>
+            <button id="refresh"><svg aria-hidden="true"><use href="#refresh-icon"/></svg>Refresh card</button>
+          </div>
+          <div id="wallet" hidden>
+            <p>Wallet passes are snapshots. Refresh this web card for the latest balance.</p>
+            <a id="apple" hidden>Apple Wallet pass</a>
+            <a id="google" hidden>Google Wallet pass</a>
+          </div>
+        </section>
+        <form id="login" hidden>
+          <h1>Counter sign-in</h1>
+          <p id="sign-in-help"></p>
+          <label for="pin">Staff PIN</label>
+          <input id="pin" aria-describedby="sign-in-help" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required autocomplete="off" placeholder="6 digits">
+          <button class="primary">Sign in <svg aria-hidden="true"><use href="#arrow"/></svg></button>
+        </form>
+        <form id="event" autocomplete="off" hidden>
+          <div class="selection" id="selection" hidden>
+            <span class="tag" id="selected"></span>
+            <button type="button" class="link" id="change">Change</button>
+          </div>
+          <h1 id="action-title">Record a visit</h1>
+          <p id="hint" role="status"></p>
+          <div id="code-entry">
+            <label for="customer">Member code</label>
+            <div class="input-line">
+              <input id="customer" aria-describedby="hint alert" maxlength="24" autocapitalize="characters" spellcheck="false" placeholder="Enter or paste code">
+              <button type="button" id="scan"><svg aria-hidden="true"><use href="#scan-icon"/></svg>Scan</button>
+            </div>
+          </div>
+          <div id="receipt-entry">
+            <label id="receipt-label" for="receipt">Receipt number</label>
+            <input id="receipt" aria-describedby="hint alert" placeholder="Enter receipt number" maxlength="64" required disabled spellcheck="false">
+          </div>
+          <button type="submit" class="primary" id="visit">Add stamp <svg aria-hidden="true"><use href="#arrow"/></svg></button>
+          <button type="button" class="link secondary" id="redeem" hidden>Redeem reward</button>
+          <button type="submit" class="primary" id="confirm-redeem" hidden><span></span><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+          <button type="button" class="link secondary" id="cancel" hidden>Cancel</button>
+        </form>
+        <div id="result" hidden>
+          <div class="tag" id="last"></div>
+          <div role="status" aria-atomic="true">
+            <h1 id="outcome"></h1>
+            <p id="summary"></p>
+          </div>
+          <div class="record"><span id="record-label"></span><strong id="record-id"></strong></div>
+          <button class="primary" id="redeem-now">Redeem for this card <svg aria-hidden="true"><use href="#arrow"/></svg></button>
+          <button class="link secondary" id="next-member">Next member</button>
+        </div>
+        <div id="failure" hidden>
+          <h1>Unable to load</h1>
+          <button class="primary" id="retry">Try again <svg aria-hidden="true"><use href="#arrow"/></svg></button>
+        </div>
+        <p id="alert" role="alert"></p>
+        <p id="notice" role="status"></p>
+        <button class="link" id="retry-lookup" hidden>Check card again</button>
+      </section>
+    </div>
+    <section id="shop-stats" aria-label="Shop totals" hidden>
+      <dl class="wrap" id="totals">
+        <div><dt>Members</dt><dd id="members">–</dd></div>
+        <div><dt>Visits</dt><dd id="visits">–</dd></div>
+        <div><dt>Repeaters</dt><dd id="repeaters">–</dd></div>
+        <div><dt>Redeemed</dt><dd id="redemptions">–</dd></div>
+      </dl>
+      <div id="stats-warning" role="status" hidden>Totals may be out of date. <button class="link" id="retry-stats">Refresh totals</button></div>
+      <footer class="wrap">
+        <button class="link" id="poster">Join QR</button>
+        <button class="link" id="about">About totals</button>
+        <button id="out">Sign out</button>
+      </footer>
+    </section>
+  </main>
+
+  <dialog id="pop" aria-labelledby="dialog-title">
+    <h2 id="dialog-title"></h2>
+    <div id="explain" hidden>
+      <dl>
+        <dt>Members</dt><dd>Cards enrolled at this shop.</dd>
+        <dt>Visits</dt><dd>Accepted stamps, including those that earned a reward.</dd>
+        <dt>Repeaters</dt><dd>Cards with at least two visits.</dd>
+        <dt>Redeemed</dt><dd>Rewards already used. Available rewards stay on the member’s card.</dd>
+      </dl>
+      <p>These are local demo counts. They don’t verify purchases or revenue.</p>
+    </div>
+    <div id="enroll" hidden>
+      <img id="join-qr" alt="Local enrollment QR code">
+      <p>This demo runs on one computer. Open enrollment here to try it.</p>
+      <a id="open-enrollment" target="_blank" rel="noopener">Open enrollment</a>
+    </div>
+    <div id="scanner" hidden>
+      <video id="camera" muted playsinline></video>
+      <p id="scan-info" role="status"></p>
+    </div>
+    <button class="link secondary" id="close">Close</button>
+  </dialog>
+</body>
+</html>
