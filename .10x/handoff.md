@@ -1,4 +1,3 @@
 # Handoff
-To QA: run both suites (returnkit/README.md). Check real iPhone and Android cameras by hand; automation uses a fake camera feed.
-To Security: start at service/web.py `guard`, then auth.py `require_shop` and `staff_for`. Claims to test: a shop can never read or change another shop's data, and tokens never reach a server log.
-To DevOps: app.py exposes `app`. Settings are in service/config.py. Migrations run through manage.py, never at startup.
+To DevOps: code is ready to host. `app.py` exposes `app`, settings are in service/config.py, and migrations run through manage.py, never at startup.
+Before the first customer: try a real iPhone, a real Android phone and a printed sign.
