@@ -18,7 +18,7 @@ def database_url() -> str:
 
 def product() -> str:
     """The service's own name, wherever customers and shops see it."""
-    return os.getenv("TAPT_NAME", "").strip() or "Tapt"
+    return os.getenv("TAPT_NAME", "").strip() or "Punch Pass"
 
 
 def dev() -> bool:

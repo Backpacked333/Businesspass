@@ -18,7 +18,7 @@ DEVICE = re.compile(r"[A-Za-z0-9._-]{1,100}")
 PUSH_TOKEN = re.compile(r"[0-9A-Fa-f]{32,200}")
 MOST_DEVICES = 20
 LOOK_BACK = dt.timedelta(seconds=30)  # A slower transaction can commit an earlier time later.
-FOREVER = {"Cache-Control": "public, max-age=31536000, immutable"}
+FOREVER = {"Cache-Control": "public, max-age=31536000, s-maxage=31536000, immutable"}
 
 
 class _Body(BaseModel):
@@ -114,26 +114,36 @@ def add_routes(app, site, client_ip):
 
     # --- pictures Google shows. They hold a progress count and nothing about a person. ---
 
-    def pictured(slug: str, tag: str):
+    def pictured(slug: str):
         with tx() as db:
             shop = shops.by_slug(db, slug)
+            if not shop["wallet"] and not one(db, "SELECT 1 FROM wallet_passes WHERE shop_id=%s LIMIT 1", (shop["id"],)):
+                raise Refused(404, "no_picture", "No picture.")
             prizes = ledger.prizes(db, shop["id"])
-        # An old address still gets a picture, but only the current one may be kept.
-        return shop, prizes, FOREVER if tag == art.tag(shop, prizes) else {"Cache-Control": "public, max-age=300"}
+        return shop, prizes, art.tag(shop, prizes)
+
+    def picture(raw: bytes) -> Response:
+        return Response(raw, media_type="image/png", headers=FOREVER)
+
+    def moved(path: str) -> RedirectResponse:
+        """An address from before the shop changed. Only one address per picture is ever drawn, so copies can be kept."""
+        return RedirectResponse(path, 302, headers={"Cache-Control": "public, max-age=300, s-maxage=300"})
 
     @app.get("/wallet/logo/{slug}/{tag}.png")
     def picture_logo(slug: str, tag: str):
-        shop, _, keep = pictured(slug, tag)
-        logo = bytes(shop["logo"]) if shop["logo"] else None
-        return Response(art.square(shop["name"], shop["color"], logo, 660, .2), media_type="image/png", headers=keep)
+        shop, _, current = pictured(slug)
+        if tag != current:
+            return moved(f"/wallet/logo/{slug}/{current}.png")
+        return picture(art.square(shop["name"], shop["color"], bytes(shop["logo"]) if shop["logo"] else None, 660, .2))
 
     @app.get("/wallet/art/{slug}/{tag}/{filled}-{reached}.png")
     def picture_art(slug: str, tag: str, filled: int, reached: int):
-        shop, prizes, keep = pictured(slug, tag)
-        points = shop["kind"] == "points"
-        if not 0 <= filled <= (art.STEPS if points else shop["goal"]) or not 0 <= reached <= (len(prizes) if points else 0):
+        shop, prizes, current = pictured(slug)
+        if (filled, reached) not in art.pairs(shop, prizes):
             raise Refused(404, "no_picture", "No picture.")
-        return Response(art.strip(art.look(shop, prizes), filled, reached, art.HERO), media_type="image/png", headers=keep)
+        if tag != current:
+            return moved(f"/wallet/art/{slug}/{current}/{filled}-{reached}.png")
+        return picture(art.strip(art.look(shop, prizes), filled, reached, art.HERO))
 
     # --- Apple's phones. The addresses, answers and codes below are fixed by Apple. ---
 
@@ -202,6 +212,7 @@ def add_routes(app, site, client_ip):
             if known and known.tzinfo and known >= moment:
                 return Response(status_code=304)
             entry, = wallet.load(db, "p.id=%s", (row["id"],))
+            moment = _seconds(entry["changed_at"])
             db.execute("UPDATE wallet_passes SET fetched_at=now() WHERE id=%s", (row["id"],))
         return Response(wallet.apple_pass(entry, site(request)), media_type=wallet.APPLE_TYPE,
                         headers={"Last-Modified": format_datetime(moment, usegmt=True)})
@@ -233,7 +244,7 @@ def add_routes(app, site, client_ip):
         secret = os.getenv("CRON_SECRET", "")
         if len(secret) < 16 or not hmac.compare_digest(request.headers.get("authorization", "").encode(), f"Bearer {secret}".encode()):
             raise Refused(401, "unauthorized", "Not allowed.")
-        return {"sent": courier.send_due(site(request), 20)}
+        return {"sent": courier.send_due(site(request), 15)}
 
     # --- operators ---
 

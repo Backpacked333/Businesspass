@@ -46,6 +46,15 @@ def progress(shop: dict, prizes: list, card: dict) -> tuple[int, int]:
     return min(STEPS, card["points"] * STEPS // top), sum(p["cost"] <= card["points"] for p in prizes)
 
 
+def pairs(shop: dict, prizes: list) -> set[tuple[int, int]]:
+    """Every (filled, reached) a card of this shop can have, so nobody can ask us to draw anything else."""
+    if shop["kind"] != "points":
+        return {(stamps, 0) for stamps in range(shop["goal"] + 1)}
+    top = prizes[-1]["cost"] if prizes else 1
+    turns = {prize["cost"] for prize in prizes} | {-(-step * top // STEPS) for step in range(STEPS + 1)}
+    return {progress(shop, prizes, {"points": points}) for points in turns}
+
+
 def tag(shop: dict, prizes: list) -> str:
     """Changes whenever the pictures do, so saved copies can be kept forever."""
     seed = repr((look(shop, prizes), shop["name"], shop["logo_tag"], 1))

@@ -43,6 +43,7 @@ CREATE TABLE wallet_passes (
     saved boolean NOT NULL DEFAULT false,
     void_at timestamptz,
     due_at timestamptz,
+    busy_until timestamptz,
     attempts integer NOT NULL DEFAULT 0,
     created_at timestamptz NOT NULL DEFAULT now(),
     FOREIGN KEY (shop_id, member_id) REFERENCES members(shop_id, id)

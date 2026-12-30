@@ -39,8 +39,8 @@ class Google(NamedTuple):
 
 def for_shop(db, platform: str, shop_id: int) -> dict | None:
     """The working connection a new pass should use. The shop's own comes first."""
-    return one(db, f"""SELECT * FROM wallet_issuers WHERE platform=%s AND {READY}
-                       AND (shop_id=%s OR shop_id IS NULL) ORDER BY shop_id NULLS LAST LIMIT 1""", (platform, shop_id))
+    return next((row for row in rows(db, f"""SELECT * FROM wallet_issuers WHERE platform=%s AND {READY}
+        AND (shop_id=%s OR shop_id IS NULL) ORDER BY shop_id NULLS LAST""", (platform, shop_id)) if not _closed(row)), None)
 
 
 def _own(db, platform: str, shop_id: int | None, lock: bool = False) -> dict | None:
@@ -60,15 +60,17 @@ def overview(db, shop_id: int | None) -> dict:
                      "expired" if ends and left < 0 else "ready",
             "identifier": row["identifier"] if row else "", "expires_at": ends,
             "renew": bool(ends) and left < WARN_DAYS, "requested": bool(row and row["sealed_request"]),
-            "problem": row["problem"] if row else ""}
+            "problem": (row["sealed_key"] and _closed(row) or row["problem"]) if row else ""}
     return result
 
 
 def attention(db) -> list:
     """Connections that need an operator soon or now."""
-    return rows(db, f"""SELECT i.platform, s.slug, s.name, i.expires_at, i.problem FROM wallet_issuers i
-        LEFT JOIN shops s ON s.id = i.shop_id WHERE i.sealed_key IS NOT NULL
-          AND (i.problem <> '' OR i.expires_at < now() + interval '{WARN_DAYS} days') ORDER BY i.id""")
+    found = rows(db, f"""SELECT i.*, s.slug, s.name, i.expires_at < now() + interval '{WARN_DAYS} days' AS ending
+        FROM wallet_issuers i LEFT JOIN shops s ON s.id = i.shop_id WHERE i.sealed_key IS NOT NULL ORDER BY i.id""")
+    found = [{**row, "problem": _closed(row) or row["problem"]} for row in found]
+    return [{key: row[key] for key in ("platform", "slug", "name", "expires_at", "problem")}
+            for row in found if row["problem"] or row["ending"]]
 
 
 # --- Apple ---------------------------------------------------------------------
@@ -207,12 +209,31 @@ def _google(sealed_key: str) -> Google:
     return Google(_private(account["private_key"]), account["client_email"])
 
 
+CLOSED = "The saved key no longer opens, because TAPT_SECRET changed. Connect again."
+
+
+def _open(make, *sealed):
+    try:
+        return make(*sealed)
+    except RuntimeError:
+        raise Refused(503, "key_closed", CLOSED) from None
+
+
 def apple(issuer: dict) -> Apple:
-    return _apple(issuer["sealed_key"], bytes(issuer["certificate"]))
+    return _open(_apple, issuer["sealed_key"], bytes(issuer["certificate"]))
 
 
 def google(issuer: dict) -> Google:
-    return _google(issuer["sealed_key"])
+    return _open(_google, issuer["sealed_key"])
+
+
+def _closed(row: dict) -> str:
+    """Why this connection's key can't be used, if it can't."""
+    try:
+        (apple if row["platform"] == "apple" else google)(row)
+        return ""
+    except Refused as refused:
+        return refused.detail
 
 
 def decode_file(text: str) -> bytes:

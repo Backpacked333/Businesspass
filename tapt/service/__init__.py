@@ -1,1 +1,1 @@
-"""Tapt: loyalty cards for local shops."""
+"""Punch Pass: loyalty cards for local shops."""

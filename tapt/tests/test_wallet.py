@@ -128,6 +128,12 @@ class Connecting(WalletCase):
         self.ready()
         phone = self.phone()
         with patch.dict("os.environ", {"TAPT_SECRET": "a different secret, long enough to be used"}):
+            issuers._apple.cache_clear()
+            self.assertFalse(self.web.get("/api/shops/juniper")["wallet"]["apple"])
+            self.assertEqual(self.web.get(APPLE, 303).headers["location"], "/s/juniper?wallet=sorry")
+            with db.tx() as conn:
+                self.assertIn("TAPT_SECRET", issuers.attention(conn)[0]["problem"])
+                self.assertIn("TAPT_SECRET", issuers.overview(conn, None)["apple"]["problem"])
             self.boss.post("/api/logout")
             self.sql("TRUNCATE accounts CASCADE")
             self.world.connect_apple(self.operator())
@@ -259,16 +265,26 @@ class ApplePass(WalletCase):
         kept = web.get(f"/wallet/art/juniper/{tag}/8-0.png")
         self.assertIn("immutable", kept.headers["cache-control"])
         self.assertEqual(Image.open(io.BytesIO(kept.content)).size, art.HERO)
-        self.assertNotIn("immutable", web.get("/wallet/art/juniper/old/0-0.png").headers["cache-control"])
+        old = web.get("/wallet/art/juniper/old/0-0.png", 302).headers
+        self.assertEqual(old["location"], f"/wallet/art/juniper/{tag}/0-0.png")
+        self.assertNotIn("immutable", old["cache-control"])
+        web.get("/wallet/art/juniper/old/9-9.png", 404)
+        self.shop("plain")
+        web.get("/wallet/logo/plain/x.png", 404)  # A shop that never had wallet cards has no pictures.
         for bad in ("9-0", "-1-0", "0-1"):
             web.get(f"/wallet/art/juniper/{tag}/{bad}.png", 404)
         self.assertEqual(Image.open(io.BytesIO(web.get(f"/wallet/logo/juniper/{tag}.png").content)).size, (660, 660))
         for kind, goals in (("punch", range(2, 21)), ("points", (1, 10))):
             for n in goals:
+                self.assertLess(len(art.pairs({**shop, "kind": kind, "goal": n}, [{"cost": 7 * (i + 1)} for i in range(n)])), 60)
                 sample = {**shop, "kind": kind, "goal": n}
                 prizes = [{"cost": 5 * (i + 1)} for i in range(n)]
                 for card in ({"stamps": n, "points": 0}, {"stamps": 0, "points": 10**6}):
+                    self.assertIn(art.progress(sample, prizes, card), art.pairs(sample, prizes))
                     art.strip(art.look(sample, prizes), *art.progress(sample, prizes, card), scale=.1)
+        prizes = [{"cost": 7}, {"cost": 50}, {"cost": 93}]
+        every = {art.progress({"kind": "points"}, prizes, {"points": n}) for n in range(200)}
+        self.assertEqual(art.pairs({"kind": "points"}, prizes), every)
 
 
 class Updating(WalletCase):
@@ -359,6 +375,55 @@ class Updating(WalletCase):
         self.assertEqual(self.world.apns.pushes[-1]["token"], "cd" * 32)
         self.assertFalse(phone.fetch())
         self.assertEqual(self.boss.get("/api/manage/juniper")["wallet"]["saved"], 1)
+
+    def test_a_replaced_card_cannot_slip_out_in_the_gap(self):
+        """Replace the card at the worst moments: as the old phone asks for a pass, and as it downloads one."""
+        for path in (APPLE, GOOGLE):
+            shop = self.ready(google=True) if path == APPLE else self.sql("SELECT * FROM shops")[0]
+            member, = self.sql("SELECT * FROM members")
+            find = ledger.find
+
+            def replaced_after_finding(conn, *args):
+                found = find(conn, *args)
+                with db.tx() as other:
+                    self.new = ledger.replace(other, ledger.Actor(shop["id"]), member["id"], uuid.uuid4().hex)["card"]["code"]
+                return found
+
+            with patch.object(ledger, "find", replaced_after_finding):
+                self.assertEqual(self.web.get(path, 303).headers["location"], "/s/juniper?wallet=sorry")
+            self.assertEqual(self.passes(), [])
+            self.web.post("/api/shops/juniper/open", {"code": self.new})
+        phone = self.phone()
+        real, codes = wallet.rows, []
+
+        def replaced_while_loading(conn, query, args=()):
+            found = real(conn, query, args)
+            if "FROM wallet_passes" in query and not codes:
+                codes.append(None)
+                slow = threading.Thread(target=lambda: codes.append(self.till.post(
+                    "/api/counter/replace", {"member_id": member["id"], "key": uuid.uuid4().hex})["card"]["code"]))
+                slow.start()
+                slow.join(.5)
+                self.assertTrue(slow.is_alive())  # It has to wait for the pass being drawn.
+                codes.append(slow)
+            return found
+
+        with patch.object(wallet, "rows", replaced_while_loading):
+            phone.fetch()
+        codes[1].join()
+        self.assertEqual(phone.data["barcodes"][0]["message"], self.new)
+        phone.fetch()
+        self.assertTrue(phone.data["voided"])
+        self.assertNotIn(codes[2], phone.files["pass.json"].decode())
+
+    def test_lowered_goal(self):
+        self.ready()
+        phone = self.phone()
+        for _ in range(6):
+            self.till.stamp(self.held)
+        self.boss.post("/api/manage/juniper/settings", {"goal": 5})
+        phone.fetch()
+        self.assertEqual((phone.says(), phone.says("balance")), ("Yours with your next stamp", "5/5"))
 
     def test_phones_come_and_go(self):
         self.ready()
@@ -454,6 +519,13 @@ class Failing(WalletCase):
         with self.assertLogs("tapt.wallet", "WARNING"):
             self.send()
         self.assertIn("BadCertificate", self.boss.get("/api/home")["wallet"]["attention"][0]["problem"])
+        # A card nobody has on a phone proves nothing about the certificate.
+        bo = self.client()
+        code = bo.post("/api/shops/juniper/join")["card"]["code"]
+        bo.http.get(APPLE)
+        self.till.stamp(code)
+        self.assertEqual(self.send(), 1)
+        self.assertEqual(len(self.boss.get("/api/home")["wallet"]["attention"]), 1)
         self.world.apns.answers.clear()
         self.later(60)
         self.assertEqual(self.send(), 1)
@@ -476,8 +548,8 @@ class Failing(WalletCase):
             claimed = courier._claim(conn)
         self.assertEqual(self.send(), 0)  # Someone else holds it.
         self.till.stamp(self.held)
-        with db.tx() as conn:
-            courier._finish(conn, claimed[0], {})
+        self.assertEqual(self.send(), 0)  # Still theirs, and still due.
+        courier._finish(claimed, {claimed[0]["id"]: {}})
         self.assertTrue(self.passes()[0]["due_at"])
         self.assertEqual(self.send(), 2)  # The hook stamps once more during this send, so it goes twice.
         self.assertEqual(len(self.world.apns.pushes), 2)
@@ -488,23 +560,91 @@ class Failing(WalletCase):
     def test_a_slow_old_send_cannot_have_the_last_word(self):
         self.ready(apple=False, google=True)
         self.web.get(GOOGLE, 303)
-        for results in ([{}, {}], [courier.Trouble("timed out"), {}], [{}, courier.Trouble("timed out")]):
+        for results in ([{}, {}], [courier.Trouble("timed out"), {}]):
             for old_first in (True, False):
                 claims = []
-                for _ in range(2):  # The second sender starts with a newer balance while the first is still busy.
+                for _ in range(2):  # The first is so slow that its hold runs out and a second sender starts.
                     self.till.stamp(self.held)
+                    self.freed()
                     with db.tx() as conn:
                         claims += courier._claim(conn)
                 pairs = list(zip(claims, results))
                 with patch.object(courier.log, "warning"):
                     for entry, result in pairs if old_first else reversed(pairs):
-                        with db.tx() as conn:
-                            courier._finish(conn, entry, result)
+                        courier._finish([entry], {entry["id"]: result})
                 row, = self.sql("SELECT due_at <= now() AS due FROM wallet_passes")
                 self.assertTrue(row["due"], (results, old_first))
                 self.assertEqual(self.send(), 1)
                 self.assertIsNone(self.passes()[0]["due_at"])
-        self.assertEqual(self.card_balance(), "4/8")
+        self.assertEqual(self.card_balance(), "0/8")
+
+    def freed(self):
+        self.sql("UPDATE wallet_passes SET busy_until = now() - interval '1 second' WHERE busy_until IS NOT NULL")
+
+    def test_two_senders_push_once_per_change(self):
+        self.ready()
+        self.phone()
+        self.world.apns.hook = lambda token: time.sleep(.2)
+        self.till.stamp(self.held)
+        with ThreadPoolExecutor(3) as crowd:
+            senders = [crowd.submit(courier.send_due, "http://testserver", 3) for _ in range(2)]
+            time.sleep(.1)
+            self.till.stamp(self.held)
+            crowd.submit(courier.send_due, "http://testserver", 3)
+            for sender in senders:
+                sender.result()
+        self.assertLessEqual(len(self.world.apns.pushes), 2)
+        self.assertIsNone(self.passes()[0]["due_at"])
+
+    def test_slow_google_neither_blocks_apple_nor_runs_over(self):
+        self.ready(google=True)
+        self.phone()
+        self.web.get(GOOGLE, 303)
+        self.till.stamp(self.held)
+        self.google_slow = lambda method, kind: time.sleep(1.5)
+        self.world.google.hook = self.google_slow
+        with patch.object(courier, "LIMIT", .6), self.assertLogs("tapt.wallet", "WARNING") as seen:
+            began = time.monotonic()
+            self.assertEqual(self.send(), 1)
+            self.assertLess(time.monotonic() - began, 1.4)
+        self.assertIn("ran out of time", seen.output[0])
+        due = {row["platform"]: row["due_at"] for row in self.passes()}
+        self.assertIsNone(due["apple"])
+        self.assertTrue(due["google"])
+
+    def test_one_bad_phone_does_not_stop_the_others(self):
+        self.ready()
+        self.phone(token="aa" * 32, device="a")
+        self.phone(token="bb" * 32, device="b")
+        self.phone(token="cc" * 32, device="c")
+        self.world.apns.answers.update({"aa" * 32: (500, "InternalServerError"), "bb" * 32: (410, "Unregistered")})
+        self.till.stamp(self.held)
+        with self.assertLogs("tapt.wallet", "WARNING"):
+            self.send()
+        self.assertEqual({push["token"][:2] for push in self.world.apns.pushes}, {"aa", "bb", "cc"})
+        self.assertEqual({row["device"] for row in self.sql("SELECT device FROM wallet_devices")}, {"a", "c"})
+
+    def test_reconnecting_during_a_failing_send(self):
+        self.ready()
+        phone = self.phone()
+        self.world.apns.answers[phone.push_token] = (403, "BadCertificate")
+        failures = []
+
+        def reconnect():
+            try:
+                for _ in range(6):
+                    self.world.connect_apple(self.boss)
+            except Exception as error:
+                failures.append(error)
+
+        other = threading.Thread(target=reconnect)
+        other.start()
+        with patch.object(courier.log, "warning"):
+            while other.is_alive():
+                self.till.stamp(self.held)
+                self.till.post("/api/counter/send", {})
+        other.join()
+        self.assertEqual(failures, [])
 
     def card_balance(self):
         found, = self.world.google.objects.values()
@@ -517,8 +657,16 @@ class Failing(WalletCase):
         with db.tx() as conn:
             self.assertEqual(len(courier._claim(conn)), 1)
         self.assertEqual(self.send(), 0)
-        self.later(courier.LEASE + 1)
+        self.freed()
         self.assertEqual(self.send(), 1)
+        self.till.stamp(self.held)
+        for _ in range(courier.TRIES):  # Cut off every time, so nobody ever reported a failure.
+            self.freed()
+            with db.tx() as conn:
+                self.assertEqual(len(courier._claim(conn)), 1)
+        self.freed()
+        self.assertEqual(self.send(), 0)
+        self.assertIsNone(self.passes()[0]["due_at"])
 
     def test_busy_shop(self):
         """Many cards, several counters, a shop change and three senders at once."""

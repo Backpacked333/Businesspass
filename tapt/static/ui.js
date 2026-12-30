@@ -277,7 +277,7 @@ export function cardView(shop, card, brief = false, before = null) {
     rewards > 0 && h('div', {className: before && rewards > before.rewards ? 'ready fresh' : 'ready'}, icon('gift'),
       rewards === 1 ? '1 reward ready to use' : `${rewards} rewards ready to use`),
     h('div', {className: 'balance'}, h('span', {}, `${stamps} of ${goal} stamps`),
-      h('span', {}, card.code ? `Card ${card.code.slice(-4)}` : `${goal - stamps} to go`)))
+      h('span', {}, card.code ? `Card ${card.code.slice(-4)}` : stamps < goal ? `${goal - stamps} to go` : 'Next stamp earns it')))
   return paint(node, shop)
 }
 

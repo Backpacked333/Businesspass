@@ -20,7 +20,6 @@ from .sign import contrast, text_on
 
 SAVE = "https://pay.google.com/gp/v/save/"
 APPLE_TYPE = "application/vnd.apple.pkpass"
-CHECK_SAVED = "10 minutes"  # Google doesn't say when a card is saved, so ask once after this long.
 
 
 # --- who may have one ------------------------------------------------------------
@@ -55,8 +54,11 @@ def issue(db, platform: str, shop: dict, member: dict) -> str:
     """The serial of this member's current pass, making one if needed."""
     if not offered(db, shop)[platform]:
         raise Refused(404, "no_wallet", "Wallet cards aren’t available for this shop right now.")
-    # The same lock a stamp takes, so a card being replaced can't gain a pass for its old code.
-    member = one(db, "SELECT * FROM members WHERE id=%s FOR UPDATE", (member["id"],))
+    # The same lock a stamp takes. If staff replaced the card while we waited, this phone holds the lost one,
+    # and the pass now belongs to someone else.
+    asked, member = member["code"], one(db, "SELECT * FROM members WHERE id=%s FOR UPDATE", (member["id"],))
+    if member["code"] != asked:
+        raise Refused(404, "no_card", "This card was replaced.")
     row = one(db, "SELECT serial FROM wallet_passes WHERE member_id=%s AND platform=%s AND void_at IS NULL",
               (member["id"], platform))
     if row:
@@ -68,8 +70,12 @@ def issue(db, platform: str, shop: dict, member: dict) -> str:
 
 
 def load(db, where: str, args: tuple) -> list[dict]:
-    """Everything needed to draw passes: each with its shop, card, rewards and issuer."""
-    found = rows(db, f"SELECT p.* FROM wallet_passes p WHERE {where} ORDER BY p.id", args)
+    """Everything needed to draw passes: each with its shop, card, rewards and issuer.
+
+    The passes stay locked, so replacing a card has to wait. Otherwise a pass read as current could be drawn with
+    the code its member got a moment later.
+    """
+    found = rows(db, f"SELECT p.* FROM wallet_passes p WHERE {where} ORDER BY p.id FOR UPDATE", args)
 
     def fetch(table, key):
         return {row["id"]: row for row in rows(db, f"SELECT * FROM {table} WHERE id = ANY(%s)",
@@ -105,7 +111,8 @@ def status(entry: dict) -> tuple[str, str]:
     if card["rewards"]:
         return "Show this at checkout", (f"{shop['reward']} ready" if card["rewards"] == 1 else
                                          f"{card['rewards']} rewards ready")
-    return shop["reward"], f"{_count(shop['goal'] - card['stamps'], 'stamp')} to go"
+    left = shop["goal"] - card["stamps"]  # None are left if the shop just lowered its goal.
+    return shop["reward"], f"{_count(left, 'stamp')} to go" if left else "Yours with your next stamp"
 
 
 def _balance(entry: dict) -> tuple[str, str]:
