@@ -1,3 +1,4 @@
 # Handoff
-To DevOps: code is ready to host. `app.py` exposes `app`, settings are in service/config.py, and migrations run through manage.py, never at startup.
-Before the first customer: try a real iPhone, a real Android phone and a printed sign.
+Runbook: returnkit/docs/RUNBOOK.md. No dashboards exist until the app is hosted.
+Owners must decide: domain, hosting accounts, and making the repository private.
+For stage 2: ask Apple whether one Wallet issuer may serve many merchants. The signer in service/wallet.py is tested but has no routes.
