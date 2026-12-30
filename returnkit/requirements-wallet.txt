@@ -1,0 +1,4 @@
+# Optional offline signing adapters. Versions exercised in the included test suite.
+cryptography==50.0.0
+PyJWT==2.13.0
+Pillow==13.0.0
