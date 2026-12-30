@@ -1,6 +1,6 @@
 # Returnkit live service: design
 
-Status: awaiting approval. "Returnkit" stays the working name and lives in one setting.
+Status: approved 2026-12-30. "Returnkit" stays the working name and lives in one setting.
 
 ## Goal
 
