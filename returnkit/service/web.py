@@ -1,0 +1,629 @@
+"""HTTP routes. Rules live in the other modules; this one checks input and access."""
+import logging
+import os
+from typing import Literal
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
+
+from . import auth, config, ledger, reports, shops, sign
+from .db import Refused, Unavailable, current, one, rows, tx
+
+log = logging.getLogger("returnkit")
+CARD_DAYS = 400
+DEVICE_DAYS = 400
+MAX_JSON = 32 * 1024
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
+       "connect-src 'self'; media-src 'self' blob:; form-action 'self'; base-uri 'none'; "
+       "frame-ancestors 'none'")
+
+
+class Body(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+Key = Field(pattern=r"^[A-Za-z0-9-]{8,64}$")
+
+
+class Empty(Body):
+    pass
+
+
+class Join(Body):
+    name: str = Field("", max_length=60)
+    email: str = Field("", max_length=254)
+    marketing: bool = False
+
+
+class Code(Body):
+    code: str = Field(max_length=40)
+
+
+class Token(Body):
+    token: str = Field(max_length=100)
+
+
+class Finish(Token):
+    password: str = Field(max_length=200)
+    code: str = Field("", max_length=12)
+
+
+class Login(Body):
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=200)
+    code: str = Field("", max_length=12)
+
+
+class Pin(Body):
+    staff_id: int = Field(ge=1, le=2**62)
+    pin: str = Field(max_length=6)
+
+
+class Stamp(Code):
+    key: str = Key
+    receipt: str = Field("", max_length=64)
+    override: bool = False
+    scanned: bool = False
+
+
+class Redeem(Code):
+    key: str = Key
+    receipt: str = Field("", max_length=64)
+
+
+class Undo(Body):
+    event_id: int = Field(ge=1, le=2**62)
+    key: str = Key
+
+
+class Email(Body):
+    email: str = Field(max_length=254)
+
+
+class Replace(Body):
+    member_id: int = Field(ge=1, le=2**62)
+    key: str = Key
+
+
+class Settings(Body):
+    name: str | None = Field(None, max_length=60)
+    goal: int | None = Field(None, ge=2, le=20)
+    reward: str | None = Field(None, max_length=60)
+    color: str | None = Field(None, max_length=7)
+    accent: str | None = Field(None, max_length=7)
+    timezone: str | None = Field(None, max_length=64)
+    wait_minutes: int | None = Field(None, ge=0, le=1440)
+    require_receipt: bool | None = None
+    menu_url: str | None = Field(None, max_length=300)
+    review_url: str | None = Field(None, max_length=300)
+    instagram_url: str | None = Field(None, max_length=300)
+    link_label: str | None = Field(None, max_length=30)
+    link_url: str | None = Field(None, max_length=300)
+
+    def given(self) -> dict:
+        return {k: v for k, v in self.model_dump(exclude={"slug"}).items() if v is not None}
+
+
+class NewShop(Settings):
+    slug: str = Field(max_length=40)
+    name: str = Field(max_length=60)
+    goal: int = Field(ge=2, le=20)
+    reward: str = Field(max_length=60)
+
+
+class Status(Body):
+    status: Literal["active", "paused"]
+
+
+class Access(Body):
+    allowed: bool
+
+
+class Person(Body):
+    email: str = Field(max_length=254)
+    name: str = Field("", max_length=60)
+
+
+class NewStaff(Body):
+    name: str = Field(max_length=40)
+    pin: str = Field(max_length=6)
+
+
+class EditStaff(Body):
+    pin: str | None = Field(None, max_length=6)
+    active: bool | None = None
+
+
+class Label(Body):
+    label: str = Field(max_length=40)
+
+
+def client_ip(request: Request) -> str:
+    # Vercel sets x-real-ip itself, so a visitor can't choose it. Anywhere else
+    # the header is untrusted and the socket address is used.
+    if os.getenv("VERCEL"):
+        return request.headers.get("x-real-ip", "unknown")
+    return request.client.host if request.client else "unknown"
+
+
+def base_url(request: Request) -> str:
+    return config.public_url() or str(request.base_url).rstrip("/")
+
+
+def give_cookie(response: Response, name: str, value: str, seconds: int, path: str = "/", samesite="strict"):
+    response.set_cookie(name, value, max_age=seconds, httponly=True, secure=not config.dev(),
+                        samesite=samesite, path=path)
+
+
+def drop_cookie(response: Response, name: str, path: str = "/"):
+    response.delete_cookie(name, path=path, httponly=True, secure=not config.dev(), samesite="strict")
+
+
+def same_origin(request: Request) -> bool:
+    """Browsers always send Origin or Sec-Fetch-Site with these requests."""
+    origin = request.headers.get("origin")
+    if origin:
+        parts = urlsplit(origin)
+        return (parts.netloc.lower() == request.headers.get("host", "").lower()
+                and (parts.scheme == "https" or config.dev()))
+    return request.headers.get("sec-fetch-site") == "same-origin"
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.mount("/static", StaticFiles(directory=config.ROOT / "static"), name="static")
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next):
+        if request.method not in ("GET", "HEAD"):
+            size = request.headers.get("content-length", "")
+            is_logo = request.url.path.endswith("/logo")
+            kind = request.headers.get("content-type", "").split(";")[0].strip()
+            if not same_origin(request):
+                response = JSONResponse({"code": "origin", "detail": "Open this page directly and try again."}, 403)
+            elif not size.isdigit() or int(size) > (shops.LOGO_BYTES if is_logo else MAX_JSON):
+                response = JSONResponse({"code": "too_big", "detail": "Use an image up to 2 MB." if is_logo
+                                         else "That request is too large."}, 413)
+            elif not is_logo and kind != "application/json":
+                response = JSONResponse({"code": "json", "detail": "Send JSON."}, 415)
+            else:
+                response = await call_next(request)
+        else:
+            response = await call_next(request)
+        headers = response.headers
+        headers["X-Content-Type-Options"] = "nosniff"
+        headers["Referrer-Policy"] = "no-referrer"
+        headers["X-Frame-Options"] = "DENY"
+        headers["Permissions-Policy"] = "camera=(self), microphone=(), geolocation=()"
+        headers["Content-Security-Policy"] = CSP
+        if not config.dev():
+            headers["Strict-Transport-Security"] = "max-age=31536000"
+        headers.setdefault("Cache-Control", "no-cache" if request.url.path.startswith("/static/") else "no-store")
+        return response
+
+    @app.exception_handler(Refused)
+    async def refused(_request, error: Refused):
+        return JSONResponse({"code": error.code, "detail": error.detail, **error.extra}, error.status)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(_request, _error):
+        return JSONResponse({"code": "invalid", "detail": "Check the highlighted details and try again."}, 422)
+
+    @app.exception_handler(Unavailable)
+    async def unavailable(_request, error):
+        log.error("database unavailable: %s", type(error).__name__)
+        return JSONResponse({"code": "unavailable", "detail": "The service is briefly unavailable. Try again."}, 503)
+
+    # --- pages ---
+
+    def page(name):
+        return FileResponse(config.ROOT / "pages" / f"{name}.html", media_type="text/html")
+
+    @app.get("/")
+    def root():
+        return RedirectResponse("/login", 303)
+
+    for path, name in {"/login": "login", "/welcome": "welcome", "/counter": "counter", "/pair": "counter",
+                       "/admin": "home", "/manage": "home", "/manage/{slug}": "manage",
+                       "/s/{slug}": "shop", "/privacy": "privacy"}.items():
+        app.add_api_route(path, lambda name=name: page(name), methods=["GET"], name=f"page:{path}")
+
+    @app.get("/healthz")
+    def health():
+        with tx() as db:
+            ready = current(db)
+        return JSONResponse({"ok": ready} if ready else {"ok": False, "detail": "Migrations are pending."},
+                            200 if ready else 503)
+
+    # --- customers ---
+
+    def card_cookie(response, shop, member):
+        give_cookie(response, "rk_card", member["code"], CARD_DAYS * 86400,
+                    f"/api/shops/{shop['slug']}", samesite="lax")
+
+    def show_card(response, shop, member):
+        card_cookie(response, shop, member)
+        return {"shop": shops.public(shop), "card": {**ledger.card(member, shop["goal"]),
+                                                     "qr": sign.qr_svg(member["code"])}}
+
+    @app.get("/api/shops/{slug}")
+    def shop_page(request: Request, response: Response, slug: str):
+        code = request.cookies.get("rk_card")
+        with tx() as db:
+            shop = shops.by_slug(db, slug)
+            if code:
+                try:
+                    return show_card(response, shop, ledger.find(db, shop["id"], code))
+                except Refused:
+                    drop_cookie(response, "rk_card", f"/api/shops/{slug}")
+                    return {"shop": shops.public(shop), "card": None, "lost": True}
+        return {"shop": shops.public(shop), "card": None}
+
+    @app.post("/api/shops/{slug}/join")
+    def join(request: Request, response: Response, slug: str, data: Join):
+        # Generous, because a whole shop can share one Wi-Fi address.
+        auth.throttle(f"join:{client_ip(request)}:{slug}", 60, 10)
+        email = auth.clean_email(data.email) if data.email.strip() else ""
+        name = " ".join(data.name.split())
+        if not name.isprintable():
+            raise Refused(422, "bad_text", "Check the name and try again.")
+        with tx() as db:
+            shop = shops.by_slug(db, slug)
+            if code := request.cookies.get("rk_card"):
+                try:
+                    return show_card(response, shop, ledger.find(db, shop["id"], code))
+                except Refused:
+                    pass
+            return show_card(response, shop, ledger.join(db, shop, name, email, data.marketing))
+
+    @app.post("/api/shops/{slug}/open")
+    def open_card(request: Request, response: Response, slug: str, data: Code):
+        """Open a card from its private link, on this or another phone."""
+        auth.throttle(f"open:{client_ip(request)}", 60, 10)
+        with tx() as db:
+            shop = shops.by_slug(db, slug)
+            return show_card(response, shop, ledger.find(db, shop["id"], data.code))
+
+    @app.get("/api/shops/{slug}/logo")
+    def logo(slug: str):
+        with tx() as db:
+            shop = shops.by_slug(db, slug)
+        if not shop["logo"]:
+            raise Refused(404, "no_logo", "No logo.")
+        return Response(bytes(shop["logo"]), media_type="image/png",
+                        headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+    # --- counter ---
+
+    def at_counter(request, db) -> tuple[dict, ledger.Actor]:
+        who = auth.staff_for(db, request.cookies.get("rk_device"), request.cookies.get("rk_staff"))
+        return who, ledger.Actor(who["shop_id"], who["id"], who["device_id"])
+
+    @app.post("/api/counter/pair")
+    def pair(request: Request, response: Response, data: Token):
+        auth.throttle(f"pair:{client_ip(request)}", 20, 10)
+        with tx() as db:
+            token = auth.pair(db, data.token)
+        give_cookie(response, "rk_device", token, DEVICE_DAYS * 86400)
+        drop_cookie(response, "rk_staff")
+        return {"paired": True}
+
+    @app.get("/api/counter")
+    def counter(request: Request):
+        with tx() as db:
+            device = auth.device_for(db, request.cookies.get("rk_device"))
+            shop = one(db, "SELECT * FROM shops WHERE id=%s", (device["shop_id"],))
+            try:
+                who = auth.staff_for(db, request.cookies.get("rk_device"), request.cookies.get("rk_staff"))
+            except Refused:
+                who = None
+            return {"shop": {**shops.public(shop), "require_receipt": shop["require_receipt"]},
+                    "device": device["label"], "staff": who and who["name"], "undo_seconds": ledger.UNDO_SECONDS,
+                    "people": auth.staff_list(db, shop["id"], active_only=True)}
+
+    @app.post("/api/counter/login")
+    def counter_login(request: Request, response: Response, data: Pin):
+        token, seconds = auth.staff_login(request.cookies.get("rk_device"), data.staff_id, data.pin)
+        give_cookie(response, "rk_staff", token, seconds)
+        return {"ok": True}
+
+    @app.post("/api/counter/logout")
+    def counter_logout(request: Request, response: Response, _data: Empty):
+        with tx() as db:
+            auth.end_session(db, request.cookies.get("rk_staff"))
+        drop_cookie(response, "rk_staff")
+        return {"ok": True}
+
+    @app.post("/api/counter/stamp")
+    def stamp(request: Request, data: Stamp):
+        with tx() as db:
+            _, actor = at_counter(request, db)
+            return ledger.stamp(db, actor, data.code, data.key, data.receipt, data.override, data.scanned)
+
+    @app.post("/api/counter/redeem")
+    def redeem(request: Request, data: Redeem):
+        with tx() as db:
+            _, actor = at_counter(request, db)
+            return ledger.redeem(db, actor, data.code, data.key, data.receipt)
+
+    @app.post("/api/counter/undo")
+    def undo(request: Request, data: Undo):
+        with tx() as db:
+            _, actor = at_counter(request, db)
+            return ledger.undo(db, actor, data.event_id, data.key)
+
+    @app.post("/api/counter/find")
+    def counter_find(request: Request, data: Email):
+        with tx() as db:
+            who, actor = at_counter(request, db)
+        auth.throttle(f"find:{who['device_id']}", 30, 10)
+        return {"members": find_members(actor.shop_id, data.email)}
+
+    @app.post("/api/counter/replace")
+    def replace(request: Request, data: Replace):
+        with tx() as db:
+            who, actor = at_counter(request, db)
+            result = ledger.replace(db, actor, data.member_id, data.key)
+            shop = one(db, "SELECT slug FROM shops WHERE id=%s", (actor.shop_id,))
+            if not result.get("replayed"):
+                auth.audit(db, "card replaced", f"by {who['name']}", actor.shop_id)
+        link = f"{base_url(request)}/s/{shop['slug']}#{result['card']['code']}"
+        return {**result, "qr": sign.qr_svg(link)}
+
+    def find_members(shop_id: int, email: str) -> list:
+        with tx() as db:
+            return rows(db, """SELECT id, name, visits, rewards, joined_at FROM members
+                WHERE shop_id=%s AND lower(email)=%s AND email <> '' ORDER BY visits DESC, id LIMIT 5""",
+                        (shop_id, auth.clean_email(email)))
+
+    # --- accounts ---
+
+    @app.post("/api/login")
+    def login(request: Request, response: Response, data: Login):
+        account, token, seconds = auth.login(data.email, data.password, data.code, client_ip(request))
+        give_cookie(response, "rk_account", token, seconds)
+        return {"role": account["role"]}
+
+    @app.post("/api/logout")
+    def logout(request: Request, response: Response, _data: Empty):
+        with tx() as db:
+            auth.end_session(db, request.cookies.get("rk_account"))
+        drop_cookie(response, "rk_account")
+        return {"ok": True}
+
+    @app.post("/api/welcome")
+    def welcome(request: Request, data: Token):
+        auth.throttle(f"welcome:{client_ip(request)}", 30, 10)
+        with tx() as db:
+            result = auth.welcome(db, data.token)
+        if "uri" in result:
+            result["qr"] = sign.qr_svg(result["uri"])
+        return result
+
+    @app.post("/api/welcome/finish")
+    def finish(request: Request, data: Finish):
+        auth.throttle(f"welcome:{client_ip(request)}", 30, 10)
+        with tx() as db:
+            return {"role": auth.finish_welcome(db, data.token, data.password, data.code)}
+
+    # --- owners and operators ---
+
+    def token_of(request):
+        return request.cookies.get("rk_account")
+
+    def link_for(request, page_name, token):
+        # The fragment never reaches a server, so tokens stay out of access logs.
+        return f"{base_url(request)}/{page_name}#{token}"
+
+    @app.get("/api/home")
+    def home(request: Request):
+        with tx() as db:
+            account = auth.account_for(db, token_of(request))
+            result = {"account": account, "shops": reports.all_shops(db, account)}
+            if account["role"] == "operator":
+                result["accounts"] = rows(db, """
+                    SELECT a.id, a.email, a.name, a.role, a.password_hash IS NOT NULL AS ready,
+                           a.disabled_at IS NOT NULL AS disabled,
+                           coalesce(string_agg(s.name, ', ' ORDER BY s.name), '') AS shops
+                    FROM accounts a LEFT JOIN account_shops g ON g.account_id = a.id
+                    LEFT JOIN shops s ON s.id = g.shop_id GROUP BY a.id ORDER BY a.role DESC, lower(a.email)""")
+            return result
+
+    @app.post("/api/admin/shops")
+    def create_shop(request: Request, data: NewShop):
+        with tx() as db:
+            account = auth.require_operator(db, token_of(request))
+            shop = shops.create(db, data.slug.strip().lower(), data.given())
+            auth.audit(db, "shop created", shop["name"], shop["id"], account["id"])
+            return {"slug": shop["slug"]}
+
+    @app.post("/api/admin/shops/{slug}/status")
+    def set_status(request: Request, slug: str, data: Status):
+        with tx() as db:
+            account = auth.require_operator(db, token_of(request))
+            shop = shops.by_slug(db, slug)
+            db.execute("UPDATE shops SET status=%s WHERE id=%s", (data.status, shop["id"]))
+            auth.audit(db, f"shop {data.status}", "", shop["id"], account["id"])
+            return {"status": data.status}
+
+    @app.post("/api/admin/shops/{slug}/owners")
+    def add_owner(request: Request, slug: str, data: Person):
+        with tx() as db:
+            account = auth.require_operator(db, token_of(request))
+            shop, email = shops.by_slug(db, slug), auth.clean_email(data.email)
+            owner = one(db, "SELECT * FROM accounts WHERE lower(email)=%s FOR UPDATE", (email,))
+            if owner and (owner["role"] != "owner" or owner["disabled_at"]):
+                raise Refused(409, "email_used", "That email belongs to an operator or a disabled account.")
+            owner = owner or auth.create_account(db, email, data.name, "owner")
+            db.execute("INSERT INTO account_shops VALUES (%s,%s) ON CONFLICT DO NOTHING", (owner["id"], shop["id"]))
+            auth.audit(db, "owner added", email, shop["id"], account["id"])
+            # Someone who already signs in keeps their password and just gains the shop.
+            token = None if owner["password_hash"] else auth.welcome_link(db, owner["id"])
+        return {"link": token and link_for(request, "welcome", token)}
+
+    @app.post("/api/admin/operators")
+    def add_operator(request: Request, data: Person):
+        with tx() as db:
+            account = auth.require_operator(db, token_of(request))
+            email = auth.clean_email(data.email)
+            if one(db, "SELECT 1 FROM accounts WHERE lower(email)=%s", (email,)):
+                raise Refused(409, "email_used", "That email already has an account.")
+            person = auth.create_account(db, email, data.name, "operator")
+            auth.audit(db, "operator added", email, None, account["id"])
+            token = auth.welcome_link(db, person["id"])
+        return {"link": link_for(request, "welcome", token)}
+
+    @app.post("/api/admin/accounts/{account_id}/reset")
+    def reset_account(request: Request, account_id: int, _data: Empty):
+        with tx() as db:
+            account = auth.require_operator(db, token_of(request))
+            person = one(db, "SELECT * FROM accounts WHERE id=%s AND disabled_at IS NULL", (account_id,))
+            if not person:
+                raise Refused(404, "no_account", "Account not found.")
+            auth.audit(db, "reset link made", person["email"], None, account["id"])
+            token = auth.welcome_link(db, person["id"])
+        return {"link": link_for(request, "welcome", token)}
+
+    @app.post("/api/admin/accounts/{account_id}/access")
+    def set_access(request: Request, account_id: int, data: Access):
+        with tx() as db:
+            account = auth.require_operator(db, token_of(request))
+            if account["id"] == account_id:
+                raise Refused(409, "own_account", "You can’t change access for your own account.")
+            person = one(db, """UPDATE accounts SET disabled_at = CASE WHEN %s THEN NULL ELSE now() END
+                                WHERE id=%s RETURNING email""", (data.allowed, account_id))
+            if not person:
+                raise Refused(404, "no_account", "Account not found.")
+            db.execute("DELETE FROM sessions WHERE account_id=%s", (account_id,))
+            db.execute("DELETE FROM links WHERE account_id=%s", (account_id,))
+            auth.audit(db, "account enabled" if data.allowed else "account disabled", person["email"],
+                       None, account["id"])
+        return {"ok": True}
+
+    @app.get("/api/manage/{slug}")
+    def manage(request: Request, slug: str):
+        with tx() as db:
+            account, shop = auth.require_shop(db, token_of(request), slug)
+            return {"account": account, "shop": shops.settings(shop), "url": f"{base_url(request)}/s/{slug}",
+                    "totals": reports.totals(db, shop["id"]),
+                    "daily": reports.daily(db, shop["id"], shop["timezone"]),
+                    "recent": reports.recent(db, shop["id"]),
+                    "staff": auth.staff_list(db, shop["id"]),
+                    "devices": rows(db, """SELECT id, label, created_at FROM devices
+                        WHERE shop_id=%s AND revoked_at IS NULL ORDER BY id DESC""", (shop["id"],))}
+
+    @app.post("/api/manage/{slug}/settings")
+    def save_settings(request: Request, slug: str, data: Settings):
+        with tx() as db:
+            account, shop = auth.require_shop(db, token_of(request), slug)
+            given = data.given()
+            if not given:
+                raise Refused(422, "missing", "Nothing to save.")
+            shop = shops.update(db, shop["id"], given)
+            auth.audit(db, "settings changed", ", ".join(sorted(given)), shop["id"], account["id"])
+            return {"shop": shops.settings(shop)}
+
+    @app.post("/api/manage/{slug}/logo")
+    async def upload_logo(request: Request, slug: str):
+        def allowed():
+            with tx() as db:
+                return auth.require_shop(db, token_of(request), slug)
+
+        account, shop = await run_in_threadpool(allowed)
+        raw = await request.body()
+
+        def save():
+            with tx() as db:
+                tag = shops.set_logo(db, shop["id"], raw or None)
+                auth.audit(db, "logo changed", "", shop["id"], account["id"])
+                return {"logo_tag": tag}
+
+        return await run_in_threadpool(save)
+
+    @app.get("/api/manage/{slug}/sign.pdf")
+    def sign_file(request: Request, slug: str, size: Literal["letter", "a5"] = "letter"):
+        with tx() as db:
+            _, shop = auth.require_shop(db, token_of(request), slug)
+        return Response(sign.sign_pdf(shop, f"{base_url(request)}/s/{slug}", size), media_type="application/pdf",
+                        headers={"Content-Disposition": f'attachment; filename="{slug}-sign-{size}.pdf"'})
+
+    @app.post("/api/manage/{slug}/staff")
+    def add_staff(request: Request, slug: str, data: NewStaff):
+        name = " ".join(data.name.split())
+        if not name or not name.isprintable():
+            raise Refused(422, "missing", "Enter a name.")
+        with tx() as db:
+            account, shop = auth.require_shop(db, token_of(request), slug)
+            db.execute("INSERT INTO staff(shop_id, name, pin_hash) VALUES (%s,%s,%s)",
+                       (shop["id"], name, auth.check_pin(data.pin)))
+            auth.audit(db, "staff added", name, shop["id"], account["id"])
+            return {"staff": auth.staff_list(db, shop["id"])}
+
+    @app.post("/api/manage/{slug}/staff/{staff_id}")
+    def edit_staff(request: Request, slug: str, staff_id: int, data: EditStaff):
+        with tx() as db:
+            account, shop = auth.require_shop(db, token_of(request), slug)
+            person = one(db, "SELECT * FROM staff WHERE id=%s AND shop_id=%s FOR UPDATE", (staff_id, shop["id"]))
+            if not person:
+                raise Refused(404, "no_staff", "Staff member not found.")
+            if data.pin is not None:
+                db.execute("UPDATE staff SET pin_hash=%s WHERE id=%s", (auth.check_pin(data.pin), staff_id))
+            if data.active is not None:
+                db.execute("UPDATE staff SET active=%s WHERE id=%s", (data.active, staff_id))
+            db.execute("DELETE FROM sessions WHERE staff_id=%s", (staff_id,))
+            auth.audit(db, "staff changed", person["name"], shop["id"], account["id"])
+            return {"staff": auth.staff_list(db, shop["id"])}
+
+    @app.post("/api/manage/{slug}/devices")
+    def make_pair_link(request: Request, slug: str, data: Label):
+        label = " ".join(data.label.split())
+        if not label or not label.isprintable():
+            raise Refused(422, "missing", "Name this device, such as Front counter.")
+        with tx() as db:
+            _, shop = auth.require_shop(db, token_of(request), slug)
+            link = link_for(request, "pair", auth.pair_link(db, shop["id"], label))
+        return {"link": link, "qr": sign.qr_svg(link), "minutes": auth.PAIR_MINUTES}
+
+    @app.post("/api/manage/{slug}/devices/{device_id}/revoke")
+    def revoke_device(request: Request, slug: str, device_id: int, _data: Empty):
+        with tx() as db:
+            account, shop = auth.require_shop(db, token_of(request), slug)
+            device = one(db, """UPDATE devices SET revoked_at=now() WHERE id=%s AND shop_id=%s
+                                AND revoked_at IS NULL RETURNING label""", (device_id, shop["id"]))
+            if not device:
+                raise Refused(404, "no_device", "Device not found.")
+            db.execute("DELETE FROM sessions WHERE device_id=%s", (device_id,))
+            auth.audit(db, "counter removed", device["label"], shop["id"], account["id"])
+        return {"ok": True}
+
+    @app.post("/api/manage/{slug}/members/find")
+    def manage_find(request: Request, slug: str, data: Email):
+        with tx() as db:
+            _, shop = auth.require_shop(db, token_of(request), slug)
+        return {"members": find_members(shop["id"], data.email)}
+
+    @app.post("/api/manage/{slug}/members/{member_id}/erase")
+    def erase_member(request: Request, slug: str, member_id: int, _data: Empty):
+        with tx() as db:
+            account, shop = auth.require_shop(db, token_of(request), slug)
+            if not one(db, """UPDATE members SET name='', email='', marketing_at=NULL
+                              WHERE id=%s AND shop_id=%s RETURNING id""", (member_id, shop["id"])):
+                raise Refused(404, "no_card", "That member wasn’t found.")
+            auth.audit(db, "member details erased", f"member {member_id}", shop["id"], account["id"])
+        return {"ok": True}
+
+    @app.get("/api/manage/{slug}/consent.csv")
+    def consent(request: Request, slug: str):
+        with tx() as db:
+            account, shop = auth.require_shop(db, token_of(request), slug)
+            text = reports.consent_csv(db, shop["id"])
+            auth.audit(db, "consent list exported", "", shop["id"], account["id"])
+        return Response("\ufeff" + text, media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{slug}-marketing.csv"'})
+
+    return app
