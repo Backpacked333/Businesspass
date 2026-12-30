@@ -1,0 +1,251 @@
+// One shop: how it's doing, the counter, members and settings.
+import {$, api, ask, copy, dialog, failure, field, form, h, icon, link, primary, shareLink, show, signIn, tick,
+  toast} from './ui.js'
+import {brandFields, number, percent, preview, timezones} from './fields.js'
+
+const slug = location.pathname.split('/')[2]
+const base = `/api/manage/${slug}`
+const TABS = {overview: 'Overview', counter: 'Counter', members: 'Members', shop: 'Shop'}
+let data
+
+$('#out').addEventListener('click', async () => {
+  await api('/api/logout', {}).catch(() => {})
+  location.assign('/login')
+})
+
+async function load() {
+  try {
+    data = await api(base)
+  } catch (problem) {
+    return signIn(problem) || failure(problem, load)
+  }
+  $('#out').hidden = false
+  document.title = `${data.shop.name} · Returnkit`
+  render()
+}
+
+/** Send a change, say it worked, and redraw. */
+async function change(path, body, done) {
+  try {
+    const result = await api(base + path, body)
+    if (done) toast(done)
+    await load()
+    return result
+  } catch (problem) {
+    if (!signIn(problem)) toast(problem.message)
+  }
+}
+
+function render() {
+  const {shop} = data
+  const tab = location.hash.slice(1) in TABS ? location.hash.slice(1) : 'overview'
+  show(data.account.role === 'operator' && h('a', {className: 'back', href: '/admin'}, icon('back'), 'All shops'),
+    h('div', {className: 'title'}, h('h1', {}, shop.name), shop.status === 'paused' && h('span', {className: 'badge'}, 'Paused'),
+      h('a', {href: data.url, target: '_blank', rel: 'noopener'}, 'Customer page')),
+    h('nav', {className: 'tabs', 'aria-label': 'Shop sections'}, Object.entries(TABS).map(([id, label]) =>
+      h('a', {href: `#${id}`, 'aria-current': id === tab ? 'page' : null}, label))),
+    {overview, counter, members, shop: settings}[tab]())
+}
+addEventListener('hashchange', () => { if (data) render() })
+
+// --- overview --------------------------------------------------------------------
+
+function overview() {
+  const {totals, daily, recent, devices, staff} = data
+  const setUp = devices.length && staff.some(person => person.active)
+  return [
+    !setUp && h('section', {className: 'panel'}, h('h2', {}, 'Get ready to open'), h('ol', {className: 'steps'},
+      h('li', {}, 'Check the card, reward and logo under ', h('a', {href: '#shop'}, 'Shop'), '.'),
+      h('li', {}, 'Add your team and a counter device under ', h('a', {href: '#counter'}, 'Counter'), '.'),
+      h('li', {}, 'Print the sign from the same page and put it where customers pay.'))),
+    h('dl', {className: 'tiles'}, [['Members', number(totals.members)], ['Visits', number(totals.visits)],
+      ['Repeat rate', percent(totals.repeaters, totals.visitors)], ['Rewards used', number(totals.redeemed)]]
+      .map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value)))),
+    h('p', {className: 'fine'}, 'Repeat rate is the share of visiting customers who have come back at least once.',
+      totals.rewards_ready > 0 && ` ${number(totals.rewards_ready)} earned ${totals.rewards_ready === 1 ? 'reward is' : 'rewards are'} waiting to be used.`),
+    chart(daily), activity(recent)]
+}
+
+const day = (text, options) => new Date(`${text}T00:00:00Z`).toLocaleDateString(undefined, {timeZone: 'UTC', ...options})
+const visits = count => `${number(count)} ${count === 1 ? 'visit' : 'visits'}`
+
+/** Round the top of the scale up to 2, 4, 6, 8, 10, 20, 40 and so on, so its middle is whole. */
+function ceiling(value) {
+  for (let unit = 1; ; unit *= 10) for (const step of [2, 4, 6, 8, 10]) if (value <= step * unit) return step * unit
+}
+
+function chart(daily) {
+  const top = ceiling(Math.max(...daily.map(d => d.visits)))
+  const tip = h('div', {className: 'tip', hidden: true}, h('strong'), h('span'))
+  const bars = daily.map(d => {
+    const bar = h('i')
+    bar.style.height = `${100 * d.visits / top}%`
+    return h('div', {className: 'slot'}, bar)
+  })
+  let at = daily.length - 1
+  const point = index => {
+    bars.forEach((bar, n) => bar.classList.toggle('on', n === index))
+    tip.hidden = index < 0
+    if (index < 0) return
+    at = index
+    tip.children[0].textContent = visits(daily[index].visits)
+    tip.children[1].textContent = day(daily[index].day, {weekday: 'short', month: 'short', day: 'numeric'})
+    tip.style.left = `${100 * (index + .5) / daily.length}%`
+    tip.dataset.side = index < daily.length / 4 ? 'start' : index > daily.length * 3 / 4 ? 'end' : 'middle'
+    plot.setAttribute('aria-valuenow', index + 1)
+    plot.setAttribute('aria-valuetext', `${tip.children[1].textContent}: ${tip.children[0].textContent}`)
+  }
+  bars.forEach((bar, n) => bar.addEventListener('pointerenter', () => point(n)))
+  const plot = h('div', {className: 'plot', tabindex: '0', role: 'slider', 'aria-label': 'Visits by day. Use the arrow keys to read each day.',
+    'aria-valuemin': '1', 'aria-valuemax': String(daily.length), 'aria-valuenow': String(daily.length),
+    onpointerleave: () => point(-1), onfocus: () => point(at), onblur: () => point(-1),
+    onkeydown: event => {
+      const move = {ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: daily.length - 1}[event.key]
+      if (move === undefined) return
+      event.preventDefault()
+      point(Math.min(daily.length - 1, Math.max(0, move)))
+    }}, bars, tip)
+  const label = index => h('span', {}, day(daily[index].day, {month: 'short', day: 'numeric'}))
+  return h('section', {className: 'chart'}, h('h2', {}, 'Visits in the last 30 days'),
+    h('div', {className: 'figure'}, h('div', {className: 'scale', 'aria-hidden': 'true'}, [top, top / 2, 0].map(n => h('span', {}, number(n)))), plot,
+      h('div', {className: 'days', 'aria-hidden': 'true'}, label(0), label(Math.floor(daily.length / 2)), label(daily.length - 1))),
+    h('details', {}, h('summary', {}, 'Show as a table'), h('table', {}, h('caption', {className: 'hidden'}, 'Visits by day'),
+      h('thead', {}, h('tr', {}, h('th', {scope: 'col'}, 'Day'), h('th', {scope: 'col'}, 'Visits'))),
+      h('tbody', {}, daily.toReversed().map(d => h('tr', {}, h('th', {scope: 'row'}, day(d.day, {month: 'short', day: 'numeric'})),
+        h('td', {}, number(d.visits))))))))
+}
+
+function activity(recent) {
+  const what = event => event.action === 'redeem' ? 'Reward used' : event.action === 'replace' ? 'Card replaced'
+    : event.earned ? 'Stamp added, reward earned' : 'Stamp added'
+  return h('section', {}, h('h2', {}, 'Recent activity'), recent.length ? h('ul', {className: 'activity'}, recent.map(event =>
+    h('li', {className: event.undone ? 'undone' : ''}, h('span', {}, what(event),
+      event.undone && h('span', {className: 'badge'}, 'Undone'), event.override && h('span', {className: 'badge warn'}, 'Extra stamp')),
+    h('small', {}, [`Card ${event.card}`, event.staff, event.receipt && `Receipt ${event.receipt}`,
+      new Date(event.created_at).toLocaleString(undefined, {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+        timeZone: data.shop.timezone})].filter(Boolean).join(' · ')))))
+    : h('p', {}, 'Stamps and rewards show up here as they happen.'))
+}
+
+// --- counter ---------------------------------------------------------------------
+
+function counter() {
+  const {staff, devices} = data
+  return [
+    h('section', {}, h('h2', {}, 'Counter sign'), h('p', {}, 'Customers scan it to join. Print it and put it where they pay.'),
+      h('p', {className: 'buttons'}, h('a', {className: 'secondary', href: `${base}/sign.pdf?size=letter`}, 'Download US Letter'),
+        h('a', {className: 'secondary', href: `${base}/sign.pdf?size=a5`}, 'Download A5'),
+        h('button', {className: 'secondary', type: 'button', onclick: () => copy(data.url, 'Join link copied')}, icon('copy'), 'Copy join link'))),
+    h('section', {}, h('div', {className: 'title'}, h('h2', {}, 'Team'),
+      h('button', {className: 'secondary', type: 'button', onclick: () => staffForm()}, 'Add someone')),
+    staff.length ? staff.map(person => h('div', {className: 'row'}, h('div', {}, h('strong', {}, person.name),
+      !person.active && h('small', {}, 'Can’t sign in')), h('div', {className: 'actions'},
+      person.active && link('Change PIN', () => staffForm(person)),
+      link(person.active ? 'Turn off' : 'Turn on', () => change(`/staff/${person.id}`, {active: !person.active},
+        person.active ? `${person.name} is signed out and turned off` : `${person.name} can sign in again`)))))
+      : h('p', {}, 'Each person gets their own PIN, so you can see who added a stamp.')),
+    h('section', {}, h('div', {className: 'title'}, h('h2', {}, 'Counter devices'),
+      h('button', {className: 'secondary', type: 'button', onclick: addDevice}, 'Add a device')),
+    devices.length ? devices.map(device => h('div', {className: 'row'}, h('div', {}, h('strong', {}, device.label),
+      h('small', {}, `Added ${new Date(device.created_at).toLocaleDateString()}`)), link('Remove', async () => {
+      if (await ask(`Remove ${device.label}?`, 'It can’t add stamps or use rewards until you set it up again.', 'Remove device'))
+        change(`/devices/${device.id}/revoke`, {}, `${device.label} is removed`)
+    }))) : h('p', {}, 'Use any phone or tablet with a camera. Only devices you add here can stamp cards.')),
+  ]
+}
+
+function staffForm(person) {
+  const pin = () => field('PIN', 'pin', {type: 'password', inputmode: 'numeric', pattern: '[0-9]{4,6}', maxlength: '6', required: true,
+    autocomplete: 'new-password', title: '4 to 6 digits'}, '4 to 6 digits. Avoid easy ones such as 1234.')
+  dialog(person ? `New PIN for ${person.name}` : 'Add someone', form([
+    !person && field('Name', 'name', {required: true, maxlength: '40', autocomplete: 'off'}), pin(), primary('Save')], async values => {
+    await api(person ? `${base}/staff/${person.id}` : `${base}/staff`, values)
+    $('dialog').close()
+    toast(person ? 'PIN changed' : `${values.name} can sign in at the counter`)
+    await load()
+  }))
+}
+
+function addDevice() {
+  dialog('Add a device', form([field('Name', 'label', {required: true, maxlength: '40', placeholder: 'Front counter'}), primary('Continue')],
+    async values => {
+      const made = await api(`${base}/devices`, values)
+      $('dialog').close()
+      await shareLink('Scan this with the counter device', `Or open the link on it. It works once, within ${made.minutes} minutes.`, made.link, made.qr)
+      await load()
+    }))
+}
+
+// --- members ---------------------------------------------------------------------
+
+function members() {
+  const results = h('div', {className: 'results', 'aria-live': 'polite'})
+  const find = async ({email}) => {
+    const found = (await api(`${base}/members/find`, {email})).members
+    results.replaceChildren(...found.length ? found.map(member => h('div', {className: 'row'},
+      h('div', {}, h('strong', {}, member.name || 'No name given'), h('small', {}, `${member.visits} visits, ${member.rewards} rewards ready`)),
+      link('Erase details', async () => {
+        if (!await ask('Erase this person’s details?', 'Their name, email and marketing choice are removed for good. The card keeps working.', 'Erase details')) return
+        await change(`/members/${member.id}/erase`, {}, 'Details erased')
+      }))) : [h('p', {}, 'No card uses that email.')])
+  }
+  return [h('section', {}, h('h2', {}, 'Find a member'), h('p', {}, 'For requests to remove someone’s details. To replace a lost card, use the counter.'),
+      form([field('Email', 'email', {type: 'email', required: true, maxlength: '254', autocomplete: 'off'}), primary('Find')], find, {className: 'short'}), results),
+    h('section', {}, h('h2', {}, 'Marketing list'),
+      h('p', {}, 'Only people who ticked the box to get your offers. Give everyone you email a way to stop.'),
+      h('p', {}, h('a', {className: 'secondary', href: `${base}/consent.csv`}, 'Download the list')))]
+}
+
+// --- settings --------------------------------------------------------------------
+
+function settings() {
+  const {shop} = data
+  const url = (label, name, placeholder) => field(label, name, {type: 'url', value: shop[name], maxlength: '300', placeholder})
+  const node = form([
+    brandFields(shop),
+    h('fieldset', {}, h('legend', {}, 'Rules'),
+      field('Minutes between stamps', 'wait_minutes', {type: 'number', value: String(shop.wait_minutes), min: '0', max: '1440', required: true, inputmode: 'numeric'},
+        'Staff are warned if they stamp the same card sooner. Use 0 for no wait.'),
+      tick('Ask for a receipt number each time', 'require_receipt', shop.require_receipt, 'Each number can be used once.'),
+      timezones(shop.timezone)),
+    h('fieldset', {}, h('legend', {}, 'Links on the customer page'), url('Menu', 'menu_url', 'https://'),
+      url('Google review', 'review_url', 'https://g.page/r/…'), url('Instagram', 'instagram_url', 'https://instagram.com/…'),
+      h('div', {className: 'pair'}, field('Extra link label', 'link_label', {value: shop.link_label, maxlength: '30', placeholder: 'Book a table'}),
+        url('Extra link address', 'link_url', 'https://'))),
+    primary('Save changes'),
+  ], async values => {
+    const result = await api(`${base}/settings`, {...values, goal: Number(values.goal), wait_minutes: Number(values.wait_minutes),
+      require_receipt: 'require_receipt' in values})
+    data.shop = result.shop
+    toast('Saved')
+    render()
+  })
+  return h('div', {className: 'split'}, h('div', {}, logo(shop), node), preview(node, shop))
+}
+
+function logo(shop) {
+  const input = h('input', {type: 'file', id: 'logo', accept: 'image/png,image/jpeg,image/webp', className: 'hidden', onchange: async () => {
+    const [file] = input.files
+    if (file) await change('/logo', file.size > 2 * 1024 * 1024 ? await shrink(file) : file, 'Logo saved')
+  }})
+  return h('fieldset', {}, h('legend', {}, 'Logo'), h('p', {}, 'PNG, JPEG or WebP. It appears on the card and the sign.'),
+    h('p', {className: 'buttons'}, input, h('label', {for: 'logo', className: 'secondary'}, shop.logo_tag ? 'Change logo' : 'Upload logo'),
+      shop.logo_tag && link('Remove logo', () => change('/logo', new Blob([]), 'Logo removed'))))
+}
+
+/** Phone photos are often over the 2 MB limit, so reduce them here first. */
+async function shrink(file) {
+  try {
+    const image = await createImageBitmap(file)
+    const scale = Math.min(1, 1024 / Math.max(image.width, image.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(image.width * scale))
+    canvas.height = Math.max(1, Math.round(image.height * scale))
+    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height)
+    return await new Promise(resolve => canvas.toBlob(blob => resolve(blob ?? file), 'image/webp', .92))
+  } catch {
+    return file
+  }
+}
+
+load()

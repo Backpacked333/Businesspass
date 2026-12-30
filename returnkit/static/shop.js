@@ -1,0 +1,133 @@
+// The customer's page: join, then show the card.
+import {$, api, ApiError, ask, cardView, copy, dialog, failure, field, form, h, icon, link, paint, primary,
+  qrImage, show, spaced, tick} from './ui.js'
+
+const slug = location.pathname.split('/')[2]
+const url = `/api/shops/${slug}`
+const POLL = 5000
+let polls = 0
+let shown = ''
+
+/** Private card links carry the code after the #, which browsers never send to a server. */
+function codeFromLink() {
+  const code = decodeURIComponent(location.hash.slice(1))
+  if (code) history.replaceState(null, '', location.pathname)
+  return code
+}
+
+async function start() {
+  const code = codeFromLink()
+  try {
+    let data = await api(url)
+    if (code && code !== data.card?.code) {
+      const swap = !data.card || await ask('Open a different card?',
+        `This phone already has a ${data.shop.name} card ending ${data.card.code.slice(-4)}. The link opens another one.`,
+        'Open the other card')
+      if (swap) {
+        try {
+          data = await api(`${url}/open`, {code})
+        } catch (problem) {
+          if (!(problem instanceof ApiError) || data.card || problem.status !== 404) throw problem
+          data.lost = true
+        }
+      }
+    }
+    render(data)
+  } catch (problem) {
+    failure(problem, start)
+  }
+}
+
+function render(data) {
+  const {shop, card} = data
+  document.title = `${shop.name} loyalty card`
+  paint(document.body, shop)
+  shown = JSON.stringify(card)
+  if (card) return renderCard(shop, card)
+  if (shop.status === 'paused') return show(cardView(shop, {stamps: 0, rewards: 0}), h('section', {className: 'panel'},
+    h('h1', {}, 'Not taking new cards'), h('p', {}, `${shop.name}’s loyalty program is paused right now.`)), links(shop))
+  show(cardView(shop, {stamps: 0, rewards: 0}), h('section', {className: 'panel'},
+    data.lost && h('p', {className: 'notice'},
+      'The card on this phone no longer works, often because it was replaced. Ask at the counter, or start a new one.'),
+    h('h1', {}, `Get your ${shop.name} card`),
+    h('p', {}, 'Free, with no app to install.'),
+    form([
+      h('details', {}, h('summary', {}, 'Add your name and email (optional)'),
+        h('p', {}, 'Staff can find your card by email if you lose your phone.'),
+        field('Name', 'name', {maxlength: '60', autocomplete: 'given-name'}),
+        field('Email', 'email', {type: 'email', maxlength: '254', autocomplete: 'email'}),
+        tick(`${shop.name} may email me offers`, 'marketing')),
+      primary('Join for free'),
+    ], async values => {
+      render(await api(`${url}/join`, {name: values.name, email: values.email, marketing: 'marketing' in values}))
+      watch()
+    }),
+    h('p', {className: 'fine'}, 'By joining you agree to keep a stamp card with this shop. ',
+      h('a', {href: '/privacy'}, 'What we store')),
+    link('I already have a card', openByCode)), links(shop))
+}
+
+function openByCode() {
+  dialog('Open your card', form([
+    field('Card code', 'code', {maxlength: '20', autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false', required: true},
+      'The 12 letters and digits shown under your QR code'),
+    primary('Open card'),
+  ], async ({code}) => {
+    const data = await api(`${url}/open`, {code})
+    $('dialog').close()
+    render(data)
+    watch()
+  }))
+}
+
+function renderCard(shop, card) {
+  const privateLink = `${location.origin}/s/${slug}#${card.code}`
+  show(cardView(shop, card), h('section', {className: 'panel center'},
+    h('h1', {}, 'Show this at checkout'),
+    qrImage(card.qr, 'Your card’s QR code'),
+    h('code', {className: 'code'}, spaced(card.code)),
+    shop.status === 'paused' && h('p', {className: 'notice'},
+      'Stamps are paused right now. Your card and rewards are safe.'),
+    h('button', {className: 'secondary', type: 'button', onclick: () => save(shop, privateLink)}, icon('copy'), 'Save my card link'),
+    h('p', {className: 'fine'}, 'Keep the link private. Anyone who has it can use your card.')), links(shop))
+}
+
+async function save(shop, privateLink) {
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+    try {
+      return await navigator.share({title: `My ${shop.name} card`, url: privateLink})
+    } catch (problem) {
+      if (problem.name === 'AbortError') return
+    }
+  }
+  copy(privateLink, 'Card link copied')
+}
+
+function links(shop) {
+  const items = [[shop.menu_url, 'See the menu'], [shop.review_url, 'Leave a Google review'],
+    [shop.instagram_url, 'Instagram'], [shop.link_url, shop.link_label]].filter(([href]) => href)
+  return items.length > 0 && h('nav', {className: 'links', 'aria-label': `More from ${shop.name}`},
+    items.map(([href, text]) => h('a', {href, target: '_blank', rel: 'noopener noreferrer'}, text, icon('arrow'))))
+}
+
+/** Update the card shortly after staff scan it, without checking forever. */
+async function refresh() {
+  if (document.hidden || !shown || shown === 'null' || $('dialog')) return
+  try {
+    const data = await api(url)
+    if (JSON.stringify(data.card) !== shown) render(data)
+  } catch (problem) {
+    if (!(problem instanceof ApiError)) throw problem  // Offline: keep showing the last card.
+  }
+}
+function watch() { polls = 36 }
+setInterval(() => { if (polls-- > 0) refresh() }, POLL)
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) {
+    watch()
+    refresh()
+  }
+})
+addEventListener('hashchange', () => { if (location.hash.length > 1) start() })
+await start()
+watch()

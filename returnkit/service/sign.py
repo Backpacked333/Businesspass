@@ -90,30 +90,33 @@ def sign_pdf(shop: dict, url: str, size: str = "letter") -> bytes:
 
     ink = text_on(shop["color"])
     y = height - 6 * unit
+    name = (shop["name"], "DejaVuSans-Bold", 8.4 * unit)
     if shop.get("logo"):
         side = 17 * unit
         page.drawImage(ImageReader(io.BytesIO(shop["logo"])), (width - side) / 2, y - side,
                        side, side, preserveAspectRatio=True, mask="auto")
         y -= side + 2 * unit
     else:
-        y -= 7 * unit
-    centered(shop["name"], y, "DejaVuSans-Bold", 8.4 * unit, 2, ink)
+        points, lines = _fit(*name, width - 16 * unit, 2)
+        y = height - band / 2 + len(lines) * points * .61
+    centered(name[0], y, name[1], name[2], 2, ink)
 
     y = height - band - 4 * unit
     y = centered(shop["reward"], y, "DejaVuSans-Bold", 7 * unit, 2, "#000000")
     y = centered(f"after {shop['goal']} visits", y - unit, "DejaVuSans", 4 * unit, 1, "#000000")
-    footer = 17 * unit
-    side = min(46 * unit, y - footer - 4 * unit)
+    footer = 16 * unit
     modules = _matrix(url)
-    cell = side / len(modules)
-    left, top = (width - side) / 2, footer + side + 2 * unit
+    # Four clear modules on every side, or some phones won't pick it up.
+    cell = min(48 * unit / len(modules), (y - footer) / (len(modules) + 8))
+    side = cell * len(modules)
+    left, top = (width - side) / 2, (y + footer + side) / 2
     page.setFillColorRGB(0, 0, 0)
     for row_index, row in enumerate(modules):
         for column, dark in enumerate(row):
             if dark:  # The slight overlap avoids hairline gaps when printed.
                 page.rect(left + column * cell, top - (row_index + 1) * cell,
                           cell * 1.02, cell * 1.02, stroke=0, fill=1)
-    centered("Scan with your phone’s camera to join", footer - unit, "DejaVuSans-Bold", 3.4 * unit, 1, "#000000")
+    centered("Scan with your phone’s camera to join", footer, "DejaVuSans-Bold", 3.4 * unit, 1, "#000000")
     centered("No app to install. " + url.removeprefix("https://"), footer - 6.5 * unit,
              "DejaVuSans", 2.4 * unit, 2, "#444444")
     page.showPage()
