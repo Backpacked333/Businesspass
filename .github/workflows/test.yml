@@ -1,0 +1,58 @@
+name: Tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    working-directory: tapt
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services: &database
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version-file: tapt/.python-version
+          cache: pip
+          cache-dependency-path: tapt/requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: python -W ignore -m unittest discover -s tests -t .
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services: *database
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version-file: tapt/.python-version
+          cache: pip
+          cache-dependency-path: tapt/requirements*.txt
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tapt/tests/browser/package-lock.json
+      - run: pip install -r requirements-dev.txt
+      - run: npm ci && npx playwright install --with-deps chromium
+        working-directory: tapt/tests/browser
+      - run: npm test
+        working-directory: tapt/tests/browser
+        env:
+          PYTHON: python

@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="application-name" content="{{product}}">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{{product}} | Punch cards in Apple Wallet</title>
+  <meta name="description" content="A loyalty card for local shops that customers keep on their phone. They scan your sign to get it, and it fills up as they come back. From Vantage Solutions.">
+  <meta name="theme-color" content="#9ad4e6">
+  <link rel="canonical" href="{{address}}/">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="{{address}}/">
+  <meta property="og:title" content="{{product}}: your punch card, in Apple Wallet">
+  <meta property="og:description" content="A loyalty card your customers keep in their phone’s wallet.">
+  <meta property="og:image" content="{{address}}/static/home/share.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/mona-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/card.css">
+  <link rel="stylesheet" href="/static/landing.css">
+  <script type="module" src="/static/landing.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the page</a>
+  <header>
+    <p class="brand"><a class="name" href="/">{{product}}</a> <a class="by" href="https://www.vantagesolve.com">by Vantage Solutions</a></p>
+    <nav aria-label="Main"><a href="#how">How it works</a><a href="#owners">For owners</a><a href="#good">Good to know</a><a class="in" href="/login">Shop sign in</a></nav>
+  </header>
+  <main id="main">
+    <section class="hero">
+      <div class="floor" aria-hidden="true"></div>
+      <div class="pitch">
+        <h1>Your punch card, in Apple Wallet</h1>
+        <p class="lead">A stamp for every visit, a treat when it’s full, and nothing to lose at the bottom of a bag.</p>
+        <p class="go"><a class="cta" href="#make">Design yours</a><a class="more" href="#how">See how it works</a></p>
+      </div>
+      <div class="hand">
+        <div class="phone"><div class="screen" role="group" aria-label="Sample passes in Apple Wallet"></div></div>
+        <p class="hint" role="status">Go on, stamp it</p>
+      </div>
+    </section>
+
+    <section class="how" id="how">
+      <h2>Turn first visits into regulars</h2>
+      <ol>
+        <li>
+          <h3>They scan your sign</h3>
+          <p>Your card opens right away. No app, and nothing to fill in.</p>
+          <div class="scene"><img src="/static/home/sign.webp" width="720" height="932" alt="A counter sign for Golden Hour with a QR code" loading="lazy"></div>
+        </li>
+        <li>
+          <h3>They come back</h3>
+          <p>You scan their card at the register, and the next stamp lands.</p>
+          <div class="scene" data-scene="stamped" aria-hidden="true"></div>
+        </li>
+        <li>
+          <h3>They get their treat</h3>
+          <p>A full card earns the reward, and their phone lets them know.</p>
+          <div class="scene" data-scene="told" aria-hidden="true"></div>
+        </li>
+      </ol>
+    </section>
+
+    <section class="owners" id="owners">
+      <div class="told">
+        <h2>See who’s coming back</h2>
+        <p class="lead">Know your busy hours, who your regulars are, and who you haven’t seen in a while. A paper card can’t tell you any of it.</p>
+        <dl>
+          <div><dt>Regulars</dt><dd>98</dd><dd>Three visits or more</dd></div>
+          <div><dt>Just starting</dt><dd>49</dd><dd>Fewer than three visits</dd></div>
+          <div><dt>Slipping away</dt><dd>34</dd><dd>Not seen for 30 days</dd></div>
+        </dl>
+      </div>
+      <div class="tally">
+        <p class="readout" aria-hidden="true"><b>Wednesday, 8 AM</b><span>34 visits</span></p>
+        <div class="week" role="img" aria-label="Visits to a sample shop by day and hour. Mornings around 8 are the busiest, and Wednesday at 8 AM is the peak with 34 visits in eight weeks."></div>
+        <p class="note">Numbers from a sample shop, over eight weeks.</p>
+      </div>
+    </section>
+
+    <section class="make" id="make">
+      <div class="desk">
+        <h2>Make yours</h2>
+        <p class="lead">Pick a style, some colors and your icon. It changes as you go.</p>
+        <div class="bench"><noscript>Turn on JavaScript to design a card here.</noscript></div>
+      </div>
+      <div class="proof" aria-label="Your card so far"></div>
+    </section>
+
+    <section class="good" id="good">
+      <h2>Good to know</h2>
+      <dl>
+        <div><dt>Do customers need an app?</dt><dd>No. The card is saved in Apple Wallet or Google Wallet, or just opens in their browser.</dd></div>
+        <div><dt>Can we use our own logo?</dt><dd>Yes. Your logo and colors go on the card and the counter sign, so it looks like yours and not ours.</dd></div>
+        <div><dt>What if they get a new phone?</dt><dd>If they left an email, your staff can move the card across with every stamp on it.</dd></div>
+        <div><dt>Who can give out stamps?</dt><dd>Only your staff, each with their own PIN, so you can see who stamped what.</dd></div>
+        <div><dt>Can we do points instead?</dt><dd>Yes. Give points for every dollar spent, with up to ten rewards to save for.</dd></div>
+        <div><dt>What about privacy?</dt><dd>No ads and no tracking. Offers only go to people who said yes, and other shops never see your customers.</dd></div>
+      </dl>
+    </section>
+  </main>
+
+  <footer>
+    <div class="last">
+      <div class="full" aria-hidden="true"></div>
+      <h2>Give them a reason to come back</h2>
+      <a class="cta" href="#make">Design yours</a>
+    </div>
+    <div class="line">
+      <p>{{product}} comes from <a href="https://www.vantagesolve.com">Vantage Solutions</a>, who build apps, websites and systems for businesses of any size.</p>
+      <nav aria-label="Footer"><a href="/login">Shop sign in</a><a href="/privacy">What we store</a></nav>
+      <p class="trade">The shops shown here are made up. Apple Wallet is a trademark of Apple Inc. Google Wallet is a trademark of Google LLC.</p>
+    </div>
+  </footer>
+</body>
+</html>
