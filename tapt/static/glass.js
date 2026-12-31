@@ -185,7 +185,9 @@ export function discOf(shop) {
 let engine
 function start() {
   const canvas = document.createElement('canvas'), gl = canvas.getContext('webgl', {alpha: false, antialias: false, preserveDrawingBuffer: false})
-  if (!gl) return null
+  // Without a graphics chip one card holds the page up for over a second, so those devices keep the plain card.
+  const chip = gl?.getExtension('WEBGL_debug_renderer_info')
+  if (!gl || chip && /swiftshader|llvmpipe|softpipe|basic render/i.test(gl.getParameter(chip.UNMASKED_RENDERER_WEBGL))) return null
   const program = gl.createProgram()
   for (const [type, text] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]]) {
     const shader = gl.createShader(type)
@@ -211,7 +213,7 @@ function start() {
 
 /** Draw onto a canvas. Each piece of glass is {x, y, w, h, radius, kind, here, square}, in CSS pixels. False means this device can't. */
 export function draw(target, {width, height, colors, scene, seed, white, tint, body = colors[0], melt = 0, pieces = [], light = [-.55, -.85]}) {
-  engine ??= start()
+  if (engine === undefined) engine = start()
   if (!engine) return false
   const {canvas, gl, at} = engine, ratio = Math.min(3, Math.max(2, devicePixelRatio || 1))
   const [w, h] = [Math.round(width * ratio), Math.round(height * ratio)]
