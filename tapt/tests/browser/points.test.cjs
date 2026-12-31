@@ -46,7 +46,7 @@ test('points are earned by amount and spent on a chosen reward', {timeout: 60000
   await press(till, 'Yes, use it now')
   await sees(till, 'Give them: Free coffee')
   await office.goto('/manage/corner')
-  await office.getByText('$62.80 in sales').waitFor()
+  await office.locator('.tiles').getByText('$62.80').waitFor()
   await office.getByText('Used: Free coffee').first().waitFor()
   for (const page of [customer, till, office]) assert.deepEqual(page.problems, [])
 })

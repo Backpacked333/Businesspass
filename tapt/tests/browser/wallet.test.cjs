@@ -14,6 +14,7 @@ test('connect both wallets, save a card and see it update', {timeout: 60000}, as
   assert.equal(await apple(before).count() + await google(before).count(), 0)  // Nothing connected, so nothing offered.
 
   const boss = await kit.operator()
+  await boss.getByRole('link', {name: 'Wallets'}).click()
   await sees(boss, 'Phone wallets')
   await press(boss, 'Connect Apple Wallet')
   await check(boss, 'wallet-connect')

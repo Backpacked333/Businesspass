@@ -6,13 +6,14 @@ picture is only ever drawn once per process. Nothing here is personal.
 import hashlib
 import io
 from functools import lru_cache
-from math import ceil, cos, sin, tau
+from math import ceil
 from typing import NamedTuple
 
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
 
+from . import marks
 from .config import ROOT
-from .sign import contrast, rings, text_on
+from .sign import contrast, text_on
 
 STRIP = (1125, 432)  # Apple, at three pixels to the point.
 HERO = (1032, 812)  # Google.
@@ -22,10 +23,10 @@ SHARP = 2  # Drawn this much larger, then reduced, for smooth edges.
 
 class Look(NamedTuple):
     """What decides a shop's pictures."""
-    slug: str
+    mark: str
     color: str
     accent: str
-    marks: tuple  # Punch: (goal,). Points: each reward's place along the bar, from 0 to 1.
+    places: tuple  # Punch: (goal,). Points: each reward's place along the bar, from 0 to 1.
     points: bool
 
 
@@ -34,8 +35,8 @@ def look(shop: dict, prizes: list) -> Look:
     top = prizes[-1]["cost"] if prizes else 1
     ink = text_on(shop["color"])
     accent = shop["accent"] if contrast(shop["accent"], shop["color"]) >= 3 else ink
-    marks = tuple(round(p["cost"] / top, 3) for p in prizes) if points else (shop["goal"],)
-    return Look(shop["slug"], shop["color"], accent, marks, points)
+    places = tuple(round(p["cost"] / top, 3) for p in prizes) if points else (shop["goal"],)
+    return Look(shop["mark"], shop["color"], accent, places, points)
 
 
 def progress(shop: dict, prizes: list, card: dict) -> tuple[int, int]:
@@ -57,7 +58,7 @@ def pairs(shop: dict, prizes: list) -> set[tuple[int, int]]:
 
 def tag(shop: dict, prizes: list) -> str:
     """Changes whenever the pictures do, so saved copies can be kept forever."""
-    seed = repr((look(shop, prizes), shop["name"], shop["logo_tag"], 1))
+    seed = repr((look(shop, prizes), shop["name"], shop["logo_tag"], 2))
     return hashlib.sha256(seed.encode()).hexdigest()[:12]
 
 
@@ -74,18 +75,21 @@ def _mix(color: str, other: str, share: float) -> tuple:
     return tuple(round(x + (y - x) * share) for x, y in zip(a, b))
 
 
+def _press(image, name: str, x: float, y: float, side: float, fill, turn: float = 0):
+    """Draw a shape centered on a point."""
+    shape = marks.mask(name, round(side))
+    if turn:
+        shape = shape.rotate(turn, Image.Resampling.BICUBIC, expand=True)
+    image.paste(fill, (round(x - shape.width / 2), round(y - shape.height / 2)), shape)
+
+
 @lru_cache(maxsize=32)
-def _ground(slug: str, color: str, size: tuple) -> Image.Image:
-    """The shop's color with its woven pattern, as on the web card."""
+def _ground(mark: str, color: str, size: tuple) -> Image.Image:
+    """The shop's color with its shape pressed into it, large and cropped, as on the web card."""
     width, height = (side * SHARP for side in size)
     image = Image.new("RGB", (width, height), color)
-    draw = ImageDraw.Draw(image)
-    scale, x, y = width * .0092, width * .86, height * .3
-    line = _mix(color, text_on(color), .2)
-    for steps, radius in rings(slug):
-        points = [(x + radius(tau * n / steps) * scale * cos(tau * n / steps),
-                   y + radius(tau * n / steps) * scale * sin(tau * n / steps)) for n in range(steps + 1)]
-        draw.line(points, fill=line, width=round(1.1 * SHARP), joint="curve")
+    shade = "#000000" if text_on(color) == "#ffffff" else "#ffffff"
+    _press(image, mark, width * .86, height * .52, max(width * .52, height * 1.2), _mix(color, shade, .13), 14)
     return image
 
 
@@ -102,27 +106,34 @@ def _known():
     return frozenset(pdfmetrics.getFont("TaptSign-Display").face.charToGlyph)
 
 
-def _seal(draw, x, y, r, fill, ink):
-    """A pressed stamp: a scalloped edge and a tick."""
-    draw.polygon([(x + r * (.93 + .067 * cos(12 * a)) * cos(a), y + r * (.93 + .067 * cos(12 * a)) * sin(a))
-                  for a in (tau * n / 180 for n in range(180))], fill=fill)
-    draw.line([(x - .36 * r, y + .03 * r), (x - .11 * r, y + .28 * r), (x + .38 * r, y - .26 * r)], fill=ink,
-              width=round(.17 * r), joint="curve")
+@lru_cache(maxsize=32)
+def _foil(accent: str, side: int) -> Image.Image:
+    """The accent color lit from the top left, like pressed foil."""
+    light, dark = _mix(accent, "#ffffff", .42), _mix(accent, "#000000", .16)
+    falling = Image.linear_gradient("L").resize((side, side))
+    ramp = ImageChops.add(falling, falling.rotate(90), 2)  # Dark at the top left, white at the bottom right.
+    return Image.composite(Image.new("RGB", (side, side), dark), Image.new("RGB", (side, side), light), ramp)
 
 
-def _gift(draw, x, y, r, ink):
-    line = max(2, round(.11 * r))
-    box = lambda left, top, right, bottom: draw.rounded_rectangle(
-        (x + left * r, y + top * r, x + right * r, y + bottom * r), radius=.06 * r, outline=ink, width=line)
-    box(-.5, -.18, .5, .1)
-    box(-.42, .06, .42, .54)
-    draw.line([(x, y - .18 * r), (x, y + .5 * r)], fill=ink, width=line)
-    for side in (-1, 1):
-        draw.ellipse((min(x, x + side * .34 * r), y - .5 * r, max(x, x + side * .34 * r), y - .16 * r), outline=ink, width=line)
+def _coin(image, look: "Look", x, y, r, name: str, on: bool, prize: bool = False):
+    """One place on the card: a foil coin once it's earned, and an empty dent before that."""
+    draw, ink = ImageDraw.Draw(image), text_on(look.color)
+    box = tuple(round(v) for v in (x - r, y - r, x + r, y + r))
+    if on:
+        side = box[2] - box[0]
+        disc = Image.new("L", (side, side))
+        ImageDraw.Draw(disc).ellipse((0, 0, side - 1, side - 1), fill=255)
+        image.paste(_foil(look.accent, side), box[:2], disc)
+        draw.ellipse((x - r * .88, y - r * .88, x + r * .88, y + r * .88), outline=_mix(look.accent, text_on(look.accent), .22),
+                     width=max(1, round(.03 * r)))
+        return _press(image, name, x, y, r * 1.12, text_on(look.accent))
+    draw.ellipse(box, fill=_mix(look.color, "#000000" if ink == "#ffffff" else "#ffffff", .2),
+                 outline=look.accent if prize else _mix(look.color, ink, .3), width=max(2, round((.055 if prize else .035) * r)))
+    _press(image, name, x, y, r * 1.06, look.accent if prize else _mix(look.color, ink, .34))
 
 
 def _stamps(image, look: Look, filled: int, size: tuple):
-    goal, = look.marks
+    goal, = look.places
     width, height = size[0] * SHARP, size[1] * SHARP
     wide = width / height > 2
     def room(rows):
@@ -132,51 +143,39 @@ def _stamps(image, look: Look, filled: int, size: tuple):
     rows = next(n for n in range(1, 5) if room(n) >= .85 * max(map(room, range(1, 5))))
     columns, cell = ceil(goal / rows), room(rows)
     r = cell * .43
-    ink, on = text_on(look.color), text_on(look.accent)
-    empty = _mix(look.color, ink, .1)
-    draw = ImageDraw.Draw(image)
     for n in range(goal):
         row = n // columns
         across = min(columns, goal - row * columns)
         x = width / 2 + (n % columns - (across - 1) / 2) * cell
         y = height / 2 + (row - (rows - 1) / 2) * cell
-        if n < filled:
-            _seal(draw, x, y, r, look.accent, on)
-            continue
-        draw.ellipse((x - r * .94, y - r * .94, x + r * .94, y + r * .94), fill=empty,
-                     outline=_mix(look.color, ink, .62), width=max(2, round(.045 * r)))
-        if n == goal - 1:
-            _gift(draw, x, y, r * .82, look.accent)
-        else:
-            draw.text((x, y), str(n + 1), font=_font("0", r * .8), fill=_mix(look.color, ink, .85), anchor="mm")
+        last = n == goal - 1
+        _coin(image, look, x, y, r, "gift" if last else look.mark, n < filled, last)
 
 
 def _bar(image, look: Look, filled: int, reached: int, size: tuple):
     """A points bar with a gift at each reward."""
     width, height = size[0] * SHARP, size[1] * SHARP
-    ink, on = text_on(look.color), text_on(look.accent)
+    ink = text_on(look.color)
     draw = ImageDraw.Draw(image)
     r = min(height * .2, width * .07)
-    left, right, y, half = width * .06, width * .94 - r, height / 2, r * .3
+    left, right, y, half = width * .06, width * .94 - r, height / 2, r * .2
     draw.rounded_rectangle((left, y - half, right, y + half), radius=half, fill=_mix(look.color, ink, .28))
     if filled:
         draw.rounded_rectangle((left, y - half, max(left + 2 * half, left + (right - left) * filled / STEPS), y + half),
                                radius=half, fill=look.accent)
     placed = right + 9 * r
-    for n in reversed(range(len(look.marks))):
-        x = left + (right - left) * look.marks[n]
+    for n in reversed(range(len(look.places))):
+        x = left + (right - left) * look.places[n]
         if placed - x < 2.15 * r:  # No room beside the next one. The back of the pass lists every reward.
             continue
         placed = x
-        got = n < reached
-        draw.ellipse((x - r, y - r, x + r, y + r), fill=look.accent if got else _mix(look.color, ink, .12),
-                     outline=look.accent if got else _mix(look.color, ink, .62), width=max(2, round(.06 * r)))
-        _gift(draw, x, y, r * .85, on if got else look.accent)
+        draw.ellipse((x - r * 1.14, y - r * 1.14, x + r * 1.14, y + r * 1.14), fill=look.color)  # A clear edge around the coin.
+        _coin(image, look, x, y, r, "gift", n < reached, True)
 
 
 @lru_cache(maxsize=256)
 def strip(look: Look, filled: int, reached: int, size: tuple = STRIP, scale: float = 1) -> bytes:
-    image = _ground(look.slug, look.color, size).copy()
+    image = _ground(look.mark, look.color, size).copy()
     if look.points:
         _bar(image, look, filled, reached, size)
     else:

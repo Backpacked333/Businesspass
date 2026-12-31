@@ -1,6 +1,6 @@
 // The customer's page: join, then show the card.
 import {$, api, ApiError, ask, cardView, celebrate, copy, dialog, failure, field, form, h, icon, link, paint, primary,
-  newKey, qrImage, show, spaced, tick, tintBar, toast} from './ui.js'
+  newKey, qrImage, show, spaced, tick, tilt, tintBar, toast} from './ui.js'
 
 const slug = location.pathname.split('/')[2]
 const url = `/api/shops/${slug}`
@@ -80,7 +80,7 @@ function render(data) {
 }
 
 /** The card with a stub joined to it along a torn edge. */
-const ticket = (card, ...stub) => h('div', {className: 'ticket'}, card, h('section', {className: 'panel stub'}, stub))
+const ticket = (card, ...stub) => tilt(h('div', {className: 'ticket'}, card, h('section', {className: 'panel stub'}, stub)))
 
 function openByCode() {
   dialog('Open your card', form([

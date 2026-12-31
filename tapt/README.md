@@ -6,8 +6,8 @@ Digital punch cards and points cards for local shops. Customers scan a sign and 
 | --- | --- |
 | `/s/{shop}` | Customers: join, show the card, open the menu or review link |
 | `/counter` | Staff: scan, stamp, undo, use a reward, replace a lost card |
-| `/manage/{shop}` | Owners: totals, team, counter devices, sign, card design, marketing list |
-| `/admin` | Operators: every shop, invites, pausing |
+| `/manage/{shop}` | Owners: visits, busiest times, who's regular or slipping away, member list, team, counter devices, sign, card design |
+| `/admin` | Operators: every shop, wallets, invites, pausing |
 
 ## Run it locally
 

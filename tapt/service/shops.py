@@ -7,12 +7,12 @@ from urllib.parse import urlsplit
 
 from PIL import Image, ImageOps
 
-from . import outbox
+from . import marks, outbox
 from .auth import clean_email
 from .db import Refused, one
 from .ledger import prizes
 
-BRAND = ("name", "kind", "goal", "reward", "points_per_dollar", "color", "accent", "menu_url", "review_url",
+BRAND = ("name", "kind", "goal", "reward", "points_per_dollar", "color", "accent", "mark", "menu_url", "review_url",
          "instagram_url", "link_label", "link_url")
 PUBLIC = ("slug", "status", "logo_tag") + BRAND
 CONTACT = ("address", "phone", "contact_email", "latitude", "longitude")
@@ -53,6 +53,8 @@ def clean(db, data: dict) -> dict:
             data[key] = data[key].lower()
             if not re.fullmatch(r"#[0-9a-f]{6}", data[key]):
                 raise Refused(422, "bad_color", "Choose a color such as #153821.")
+    if data.get("mark", "star") not in marks.CHOICES:
+        raise Refused(422, "bad_mark", "Choose a stamp shape from the list.")
     for key in ("menu_url", "review_url", "instagram_url", "link_url"):
         if data.get(key):
             data[key] = https(data[key])

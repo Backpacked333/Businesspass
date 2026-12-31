@@ -26,7 +26,7 @@
 ## Add a shop
 
 1. In `/admin`, choose Add a shop, then a punch card or points. The web address can't change later, and the card type locks when the first customer joins.
-2. Upload the logo and links under Shop. Add staff and a device under Counter.
+2. Pick the colors and stamp shape, and add the logo and links, under Shop. Add staff and a device under Counter.
 3. Print the sign from the same page.
 4. Choose Invite owner and send them the link privately. It works once, within 72 hours. If the email already has an account, you're asked to confirm before it gets this shop too.
 
@@ -76,7 +76,7 @@
 | An owner leaves or sells a shop | | In `/admin`, Remove from that shop, or Turn access off for all of them |
 | The sign won't download | A character the sign can't print yet, such as Hebrew, Arabic or emoji | Take it out of the shop name or reward |
 | An operator loses their authenticator | | Another operator makes a New sign-in link, or run `python manage.py reset EMAIL` |
-| A customer asks to be forgotten | | Members, find their email or card code, Erase details |
+| A customer asks to be forgotten | | Members, search for their email or card code, open them, Erase their details |
 
 **Restore data.** Supabase Pro keeps daily backups for 7 days. Restoring replaces the whole database, so pause every shop first and expect to lose stamps made since the backup. Practise once before you have paying shops.
 

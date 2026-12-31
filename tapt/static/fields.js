@@ -1,5 +1,6 @@
 // Pieces shared by the "add a shop" form and shop settings.
-import {cardView, contrast, field, h, icon, link} from './ui.js'
+import MARKS from './marks.js'
+import {cardView, contrast, field, h, icon, link, mark, tilt} from './ui.js'
 
 export const number = value => value.toLocaleString()
 export const percent = (part, whole) => whole ? `${Math.round(100 * part / whole)}%` : '–'
@@ -21,17 +22,44 @@ export function brandFields(shop, locked = false) {
     for (const [name, part] of Object.entries(kinds)) part.hidden = part.disabled = name !== kind
   }
   choose(shop.kind)
-  return h('fieldset', {}, h('legend', {}, 'Card'),
+  return [h('fieldset', {className: 'panel'}, h('legend', {}, 'Card'),
     field('Shop name', 'name', {value: shop.name, required: true, maxlength: '60'}),
     locked ? h('p', {}, `Card type: ${KINDS[shop.kind][0]}. It can’t change now that customers have joined.`)
       : h('div', {className: 'choices', role: 'radiogroup', 'aria-label': 'Card type'}, Object.entries(KINDS).map(([kind, [title, about]]) =>
         h('label', {}, h('input', {type: 'radio', name: 'kind', value: kind, checked: kind === shop.kind, onchange: () => choose(kind)}),
           h('span', {}, title, h('small', {}, about))))),
-    kinds.punch, kinds.points, colors(shop))
+    kinds.punch, kinds.points), look(shop)]
 }
 
-const colors = shop => h('div', {className: 'pair'}, field('Card color', 'color', {type: 'color', value: shop.color}),
-    field('Accent color', 'accent', {type: 'color', value: shop.accent}))
+// Pairs that look good together: the card, then its foil.
+const PALETTES = [['Forest and lime', '#153821', '#def893'], ['Midnight and gold', '#14213d', '#f3c77b'], ['Plum and peach', '#39234e', '#ffd7ad'],
+  ['Espresso and cream', '#3b2417', '#f1dcc0'], ['Ink and coral', '#17171a', '#ff8a70'], ['Brick and shell', '#a63a24', '#ffe3cf'],
+  ['Ocean and mint', '#0b4650', '#a9f0d1'], ['Rose and wine', '#f7d6d9', '#7a1f3d'], ['Sand and ink', '#eadfca', '#26221c'],
+  ['Cobalt and sky', '#1c3fa8', '#cfe1ff'], ['Butter and forest', '#f6d879', '#1f4a33'], ['White and black', '#ffffff', '#111110']]
+
+/** Colors and the stamp shape. */
+function look(shop) {
+  const color = field('Card color', 'color', {type: 'color', value: shop.color}), accent = field('Accent color', 'accent', {type: 'color', value: shop.accent})
+  const [one, two] = [color, accent].map(part => part.querySelector('input'))
+  const pairs = PALETTES.map(([name, brand, foil]) => {
+    const button = h('button', {type: 'button', title: name, 'aria-label': name, onclick: () => {
+      one.value = brand
+      two.value = foil
+      one.dispatchEvent(new Event('input', {bubbles: true}))
+    }})
+    button.style.setProperty('--brand', brand)
+    button.style.setProperty('--accent', foil)
+    return button
+  })
+  const press = () => pairs.forEach((button, n) => button.setAttribute('aria-pressed', String(PALETTES[n][1] === one.value && PALETTES[n][2] === two.value)))
+  const node = h('fieldset', {className: 'panel', oninput: press}, h('legend', {}, 'Look'),
+    h('div', {className: 'group', role: 'group', 'aria-label': 'Ready-made colors'}, h('div', {className: 'legend', 'aria-hidden': 'true'}, 'Colors'), h('div', {className: 'palettes'}, pairs)),
+    h('div', {className: 'pair'}, color, accent),
+    h('fieldset', {className: 'group'}, h('legend', {}, 'Stamp shape'), h('div', {className: 'shapes'}, Object.entries(MARKS).filter(([id]) => id !== 'gift').map(([id, {label}]) =>
+      h('label', {title: label}, h('input', {type: 'radio', name: 'mark', value: id, checked: id === shop.mark}), mark(id), h('span', {className: 'hidden'}, label))))))
+  press()
+  return node
+}
 
 const MOST = 10
 
@@ -81,18 +109,20 @@ export function timezones(current) {
   return node
 }
 
-/** A sample card that follows the form as it's filled in. */
+/** A sample card that follows the form as it's filled in, with the form's own button beside it so it's always in reach. */
 export function preview(form, shop) {
-  const holder = h('aside', {className: 'preview', 'aria-label': 'Card preview'})
+  const holder = h('aside', {className: 'preview', 'aria-label': 'Card preview'}), stage = tilt(h('div')), note = h('p', {className: 'fine'})
+  form.id = 'card'
+  form.querySelector('[type=submit]').setAttribute('form', form.id)
+  holder.append(stage, note, form.querySelector('.save'))
   const draw = () => {
     const get = name => form.elements[name].value
     const goal = Math.min(20, Math.max(2, Number(get('goal')) || 8))
     const prizes = readPrizes(form).map(({name, cost}) => ({name: name || 'Reward', cost: cost || 50})).sort((a, b) => a.cost - b.cost)
-    const draft = {...shop, name: get('name') || 'Shop name', reward: get('reward') || 'Reward', goal, color: get('color'), accent: get('accent'),
+    const draft = {...shop, name: get('name') || 'Shop name', reward: get('reward') || 'Reward', goal, color: get('color'), accent: get('accent'), mark: get('mark'),
       kind: form.elements.kind?.value ?? shop.kind, points_per_dollar: Number(get('points_per_dollar')) || 1, prizes}
-    holder.replaceChildren(cardView(draft, {stamps: Math.min(3, goal - 1), points: Math.ceil(prizes[0].cost * 1.2)}),
-      contrast(draft.color, draft.accent) < 3 ? h('p', {className: 'fine'},
-        'These two colors are too close to read, so the card uses black or white instead.') : '')
+    stage.replaceChildren(cardView(draft, {stamps: Math.min(Math.ceil(goal / 2), goal - 1), points: Math.ceil(prizes[0].cost * 1.2)}))
+    note.textContent = contrast(draft.color, draft.accent) < 3 ? 'These two colors are too close to read, so the card uses black or white instead.' : ''
   }
   form.addEventListener('input', draw)
   draw()

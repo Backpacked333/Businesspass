@@ -37,9 +37,16 @@ async function start() {
 
 /** Every screen starts plain. Only a finished stamp, points or reward fills the display with color. */
 const show = (...parts) => {
-  document.body.classList.remove('won')
+  document.body.classList.remove('won', 'dim')
   tintBar()
   put(...parts)
+}
+
+/** The camera gets a dark room, so the picture stands out. */
+const showDark = (...parts) => {
+  show(...parts)
+  document.body.classList.add('dim')
+  tintBar()
 }
 
 /** Big keys for touch screens. The device's own keyboard stays closed, and a real one still works. */
@@ -54,7 +61,7 @@ function keypad(input, decimal = false) {
   const key = (label, value, name) => h('button', {type: 'button', 'aria-label': name, onpointerdown: event => event.preventDefault(),
     onclick: () => press(value)}, label)
   return h('div', {className: 'keypad', role: 'group', 'aria-label': 'Number pad'}, [...'123456789'].map(n => key(n, n)),
-    decimal ? key('.', '.', 'Point') : h('span'), key('0', '0'), key(icon('back'), '', 'Delete'))
+    decimal ? key('.', '.', 'Point') : h('span'), key('0', '0'), key(icon('erase'), '', 'Delete'))
 }
 
 const panel = (...children) => h('section', {className: 'panel'}, children)
@@ -80,7 +87,7 @@ function scanSetup() {
   const here = text => URL.canParse(text) && new URL(text).origin === location.origin && text.match(/\/pair#([\w-]{20,})$/)?.[1]
   const [view, status, begin] = viewfinder(here, pairScreen, 'Point the camera at the code in the owner’s dashboard.',
     'That isn’t a setup code. Ask the owner to choose Add a device.', () => 'Or open the setup link in this browser.')
-  show(h('section', {className: 'panel scan'}, h('h1', {className: 'quiet'}, 'Scan the setup code'), view, status, link('Cancel', unpairedScreen)))
+  showDark(h('section', {className: 'panel scan'}, h('h1', {className: 'quiet'}, 'Scan the setup code'), view, status, link('Cancel', unpairedScreen)))
   begin()
 }
 
@@ -121,7 +128,7 @@ function scanScreen(message = '') {
       typing.querySelector('summary').hidden = true
       return 'Type the code instead.'
     })
-  show(h('section', {className: 'panel scan'}, h('h1', {className: 'quiet'}, 'Scan a card'),
+  showDark(h('section', {className: 'panel scan'}, h('h1', {className: 'quiet'}, 'Scan a card'),
     view, status,
     h('details', {}, h('summary', {}, 'Type the code instead'), form([
       field('Card code', 'code', {maxlength: '20', autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false', required: true}),

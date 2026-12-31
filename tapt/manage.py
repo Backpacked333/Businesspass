@@ -30,10 +30,10 @@ def reset(email: str):
 
 DEMO = [
     ("juniper", {"name": "Juniper Coffee", "goal": 8, "reward": "Free coffee", "color": "#153821",
-                 "accent": "#def893"}, "juniper.png"),
+                 "accent": "#def893", "mark": "coffee"}, "juniper.png"),
     ("forma", {"name": "Forma Studio", "goal": 4, "reward": "Guest pass", "color": "#39234e",
-               "accent": "#ffd7ad"}, None),
-    ("corner", {"name": "Corner Market", "kind": "points", "color": "#7a2f1d", "accent": "#ffe0b8",
+               "accent": "#ffd7ad", "mark": "flower-lotus"}, None),
+    ("corner", {"name": "Corner Market", "kind": "points", "color": "#7a2f1d", "accent": "#ffe0b8", "mark": "shopping-bag",
                 "prizes": [{"name": "Free coffee", "cost": 50}, {"name": "Free lunch", "cost": 120}]}, None),
 ]
 

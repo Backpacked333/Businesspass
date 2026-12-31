@@ -1,7 +1,6 @@
 """QR images and the printable counter sign."""
 import io
 import unicodedata
-from math import cos, sin, tau
 
 from reportlab.graphics.barcode.qr import QrCodeWidget
 from reportlab.lib.pagesizes import A5, letter
@@ -10,6 +9,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 
+from . import marks
 from .config import ROOT
 from .db import Refused
 
@@ -96,30 +96,18 @@ def _font(text, bold):
     return "DejaVuSans-Bold" if bold else "DejaVuSans"
 
 
-def rings(slug: str) -> list:
-    """The shop's own woven pattern, as (steps, radius at an angle). `engraving` in ui.js draws the same one."""
-    seed = 7
-    for c in slug:
-        seed = (seed * 31 + ord(c)) % 1000003
-    outer, inner, depth = 6 + seed % 13, 5 + seed // 13 % 9, 4 + seed // 117 % 7
-    found = []
-    for n in range(14):
-        turn = tau * n / 14
-        found.append((300, lambda a, t=turn: 40 + depth * cos(outer * a + t) + 1.5 * cos(2 * outer * a)))
-        found.append((240, lambda a, t=turn: 19 + depth * cos(inner * a - t)))
-    return found
-
-
-def _engraving(page, slug, x, y, size):
-    scale = size / 100
-    for steps, radius in rings(slug):
-        path = page.beginPath()
-        for step in range(steps):
-            angle = tau * step / steps
-            r = radius(angle) * scale
-            (path.lineTo if step else path.moveTo)(x + r * cos(angle), y - r * sin(angle))
-        path.close()
-        page.drawPath(path, stroke=1, fill=0)
+def _press(page, name, x, y, size):
+    """The shop's stamp shape, centered on a point and tilted as on the card."""
+    page.saveState()
+    page.translate(x, y)
+    page.rotate(14)
+    page.scale(size / marks.BOX, -size / marks.BOX)  # The shapes count down from the top.
+    page.translate(-marks.BOX / 2, -marks.BOX / 2)
+    path = page.beginPath()
+    for command, numbers in marks.steps(name):
+        {"M": path.moveTo, "L": path.lineTo, "C": path.curveTo, "Z": path.close}[command](*numbers)
+    page.drawPath(path, stroke=0, fill=1)
+    page.restoreState()
 
 
 def sign_pdf(shop: dict, url: str, size: str = "letter") -> bytes:
@@ -144,10 +132,9 @@ def sign_pdf(shop: dict, url: str, size: str = "letter") -> bytes:
     above = page.beginPath()
     above.rect(0, seam, width, height - seam)
     page.clipPath(above, stroke=0)
-    page.setStrokeColorRGB(*_rgb(ink))
-    page.setStrokeAlpha(.24)
-    page.setLineWidth(.42 * unit)
-    _engraving(page, url.rsplit("/", 1)[-1], width - 8 * unit, height - 10 * unit, 112 * unit)
+    page.setFillColorRGB(*((0, 0, 0) if ink == "#ffffff" else (1, 1, 1)))
+    page.setFillAlpha(.14)
+    _press(page, shop["mark"], width - 20 * unit, height - 26 * unit, 74 * unit)
     page.restoreState()
     page.setFillColorRGB(1, 1, 1)
     for x in (0, width):

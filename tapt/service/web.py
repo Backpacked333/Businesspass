@@ -93,7 +93,9 @@ class Email(Body):
 
 
 class Find(Body):
-    who: str = Field(max_length=254)
+    who: str = Field("", max_length=254)
+    group: Literal["all", "regular", "starting", "away", "ready"] = "all"
+    page: int = Field(0, ge=0, le=10_000)
 
 
 class Replace(Body):
@@ -116,6 +118,7 @@ class Settings(Body):
     reward: str | None = Field(None, max_length=60)
     color: str | None = Field(None, max_length=7)
     accent: str | None = Field(None, max_length=7)
+    mark: str | None = Field(None, max_length=20)
     timezone: str | None = Field(None, max_length=64)
     address: str | None = Field(None, max_length=200)
     phone: str | None = Field(None, max_length=30)
@@ -610,7 +613,8 @@ def create_app() -> FastAPI:
                     "totals": reports.totals(db, shop["id"]), "month": reports.month(db, shop["id"]),
                     "join_qr": sign.qr_svg(f"{base_url(request)}/s/{slug}"),
                     "daily": reports.daily(db, shop["id"], shop["timezone"]),
-                    "recent": reports.recent(db, shop["id"]),
+                    "recent": reports.recent(db, shop["id"]), "groups": reports.groups(db, shop["id"]),
+                    "busy": reports.busy(db, shop["id"], shop["timezone"]),
                     "staff": auth.staff_list(db, shop["id"]),
                     "devices": rows(db, """SELECT id, label, created_at FROM devices
                         WHERE shop_id=%s AND revoked_at IS NULL ORDER BY id DESC""", (shop["id"],))}
@@ -705,13 +709,13 @@ def create_app() -> FastAPI:
     def manage_find(request: Request, slug: str, data: Find):
         with tx() as db:
             _, shop = auth.require_shop(db, token_of(request), slug)
-            if "@" not in data.who:  # A card code, for members who gave no email.
-                try:
-                    member = ledger.find(db, shop["id"], data.who)
-                except Refused:
-                    return {"members": []}
-                return {"members": [{k: member[k] for k in ("id", "name", "visits", "rewards", "points", "joined_at")}]}
-        return {"members": find_members(shop["id"], data.who)}
+            return reports.members(db, shop, data.who, data.group, data.page)
+
+    @app.get("/api/manage/{slug}/members/{member_id}")
+    def manage_member(request: Request, slug: str, member_id: int):
+        with tx() as db:
+            _, shop = auth.require_shop(db, token_of(request), slug)
+            return reports.member(db, shop, member_id)
 
     @app.post("/api/manage/{slug}/members/{member_id}/erase")
     def erase_member(request: Request, slug: str, member_id: int, _data: Empty):

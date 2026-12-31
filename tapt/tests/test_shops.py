@@ -4,7 +4,7 @@ import io
 
 from PIL import Image
 
-from service import shops, sign
+from service import marks, reports, shops, sign
 from tests.base import CODE, Case
 
 
@@ -134,6 +134,73 @@ class Shops(Case):
         self.sql("UPDATE shops SET created_at = created_at - interval '20 days'")
         row, = web.get("/api/home")["shops"]
         self.assertEqual((row["visits_7"], row["visits_30"], row["quiet"]), (0, 2, True))
+
+    def test_stamp_shapes(self):
+        web = self.operator()
+        shop = web.post("/api/admin/shops", {"slug": "fern", "name": "Fern", "reward": "Tea", "goal": 8, "mark": "coffee"})
+        self.assertEqual(self.client().get("/api/shops/fern")["shop"]["mark"], "coffee")
+        for bad in ("gift", "nothing", "", "a" * 21):  # The gift is kept for the reward itself.
+            web.post(f"/api/manage/{shop['slug']}/settings", {"mark": bad}, 422)
+        self.sql("INSERT INTO shops(slug, name, goal, reward) VALUES ('plain', 'Plain', 5, 'Tea')")
+        self.assertEqual(self.client().get("/api/shops/plain")["shop"]["mark"], "star")
+        for name in marks.MARKS:
+            self.assertTrue(marks.mask(name, 40).getbbox(), name)
+            self.assertEqual({command for command, _ in marks.steps(name)} - set("MLCZ"), set())
+            self.assertTrue(all(len(n) == {"M": 2, "L": 2, "C": 6, "Z": 0}[c] for c, n in marks.steps(name)), name)
+
+    def test_member_list(self):
+        shop = self.shop(goal=2)
+        web, till = self.owner(shop), self.counter(shop)
+        ana = self.member(shop, name="Ana Lopez", email="ana@example.com", marketing=True)
+        bo, cy, dee = self.member(shop, name="Bo"), self.member(shop), self.member(shop, name="100%_Dee")
+        till.stamp(ana["code"]), till.stamp(ana["code"], override=True), till.redeem(ana["code"]), till.stamp(ana["code"], override=True)
+        till.stamp(bo["code"]), till.stamp(cy["code"]), till.stamp(cy["code"], override=True)
+        self.sql("UPDATE events SET created_at = created_at - interval '31 days' WHERE member_id=%s", (bo["id"],))
+        self.sql("UPDATE members SET joined_at = joined_at - interval '31 days' WHERE id=%s", (bo["id"],))
+
+        def find(**ask):
+            found = web.post("/api/manage/juniper/members/find", ask)
+            self.assertFalse(found["more"])
+            return [m["id"] for m in found["members"]]
+        self.assertEqual(find(), [cy["id"], ana["id"], bo["id"], dee["id"]])
+        self.assertEqual(find(who=" ana "), [ana["id"]])
+        self.assertEqual(find(who="ANA@example.com"), [ana["id"]])
+        self.assertEqual(find(who="ana@"), [])  # An email only matches in full.
+        self.assertEqual(find(who=bo["code"][-4:].lower()), [bo["id"]])
+        self.assertEqual(find(who=bo["code"]), [bo["id"]])
+        self.assertEqual(find(who="%_"), [dee["id"]])
+        self.assertEqual({g: find(group=g) for g in ("regular", "starting", "away", "ready")},
+                         {"regular": [ana["id"]], "starting": [cy["id"], dee["id"]], "away": [bo["id"]], "ready": [cy["id"]]})
+        self.assertEqual(web.get("/api/manage/juniper")["groups"], {"regular": 1, "starting": 2, "away": 1})
+        web.post("/api/manage/juniper/members/find", {"group": "everyone"}, 422)
+
+        seen = web.get(f"/api/manage/juniper/members/{ana['id']}")
+        self.assertEqual((seen["name"], seen["group"], seen["offers"], seen["details"], len(seen["history"])), ("Ana Lopez", "regular", True, True, 4))
+        self.assertEqual(seen["card"]["code"], ana["code"][-4:])
+        for page in (seen, web.post("/api/manage/juniper/members/find", {})):  # The code works like the card, and emails stay private.
+            self.assertNotIn(ana["code"], str(page))
+            self.assertNotIn("ana@example.com", str(page))
+        other = self.shop("forma")
+        web.get(f"/api/manage/juniper/members/{self.member(other)['id']}", 404)
+
+    def test_member_pages(self):
+        shop = self.shop()
+        web = self.owner(shop)
+        for _ in range(reports.PAGE + 1):
+            self.member(shop)
+        pages = [web.post("/api/manage/juniper/members/find", {"page": n}) for n in (0, 1, 2)]
+        self.assertEqual([(len(p["members"]), p["more"]) for p in pages], [(reports.PAGE, True), (1, False), (0, False)])
+        self.assertEqual(len({m["id"] for p in pages for m in p["members"]}), reports.PAGE + 1)
+
+    def test_busiest_times(self):
+        shop = self.shop(timezone="Asia/Tokyo")
+        web, till = self.owner(shop), self.counter(shop)
+        first = till.stamp(self.member(shop)["code"])
+        till.undo(till.stamp(self.member(shop)["code"])["event_id"])
+        # Eleven at night on Sunday in London is Monday morning in Tokyo.
+        self.sql("""UPDATE events SET created_at = date_trunc('week', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' - interval '1 hour'
+                    WHERE id=%s""", (first["event_id"],))
+        self.assertEqual(web.get("/api/manage/juniper")["busy"], [{"day": 1, "hour": 8, "visits": 1}])
 
     def test_trends(self):
         shop = self.shop()
