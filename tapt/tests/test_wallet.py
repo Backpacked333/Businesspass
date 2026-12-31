@@ -371,7 +371,7 @@ class Updating(WalletCase):
         self.assertNotEqual(other.data["serialNumber"], phone.data["serialNumber"])
         self.assertEqual((other.says("balance"), other.data["barcodes"][0]["message"]), ("1/8", new["card"]["code"]))
         self.till.stamp(new["card"]["code"])
-        self.send()
+        self.assertEqual(self.send(), 1)
         self.assertEqual(self.world.apns.pushes[-1]["token"], "cd" * 32)
         self.assertFalse(phone.fetch())
         self.assertEqual(self.boss.get("/api/manage/juniper")["wallet"]["saved"], 1)

@@ -8,13 +8,13 @@ from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg import DataError
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
-from . import auth, config, ledger, outbox, reports, shops, sign, wallet, wallet_web
+from . import auth, config, leads, ledger, outbox, reports, shops, sign, wallet, wallet_web
 from .db import Refused, Unavailable, current, one, rows, tx
 
 log = logging.getLogger("tapt")
@@ -139,6 +139,16 @@ class Settings(Body):
 class NewShop(Settings):
     slug: str = Field(max_length=40)
     name: str = Field(max_length=60)
+
+
+class Lead(Body):
+    contact: str = Field(max_length=254)
+    name: str = Field(max_length=60)
+    reward: str = Field(max_length=60)
+    goal: int = Field(ge=2, le=20)
+    color: str = Field(max_length=7)
+    accent: str = Field(max_length=7)
+    mark: str = Field(max_length=20)
 
 
 class Status(Body):
@@ -268,9 +278,11 @@ def create_app() -> FastAPI:
 
     # --- pages ---
 
-    def page(name):
+    def page(name, **words):
         text = (config.ROOT / "pages" / f"{name}.html").read_text(encoding="utf-8")
-        return HTMLResponse(text.replace("{{product}}", escape(config.product())))
+        for key, value in {"product": config.product(), **words}.items():
+            text = text.replace("{{%s}}" % key, escape(value))
+        return HTMLResponse(text)
 
     @app.get("/counter.webmanifest")
     def manifest():
@@ -283,8 +295,15 @@ def create_app() -> FastAPI:
             media_type="application/manifest+json")
 
     @app.get("/")
-    def root():
-        return RedirectResponse("/login", 303)
+    def landing(request: Request):
+        return page("landing", address=base_url(request))
+
+    @app.post("/api/leads")
+    def ask_for_card(request: Request, data: Lead):
+        auth.throttle(f"lead:{client_ip(request)}", 6, 60)
+        with tx() as db:
+            leads.add(db, data.model_dump())
+        return {"ok": True}
 
     for path, name in {"/login": "login", "/welcome": "welcome", "/counter": "counter", "/pair": "counter",
                        "/admin": "home", "/manage": "home", "/manage/{slug}": "manage",
@@ -506,6 +525,7 @@ def create_app() -> FastAPI:
             result = {"account": account, "shops": reports.all_shops(db, account)}
             if account["role"] == "operator":
                 result["wallet"] = wallet_web.for_operator(db)
+                result["leads"] = leads.waiting(db)
                 result["accounts"] = rows(db, """
                     SELECT a.id, a.email, a.name, a.role, a.password_hash IS NOT NULL AS ready,
                            a.disabled_at IS NOT NULL AS disabled,
@@ -522,6 +542,13 @@ def create_app() -> FastAPI:
             shop = shops.create(db, data.slug.strip().lower(), data.given())
             auth.audit(db, "shop created", shop["name"], shop["id"], account["id"])
             return {"slug": shop["slug"]}
+
+    @app.post("/api/admin/leads/{lead_id}/close")
+    def close_lead(request: Request, lead_id: int, _data: Empty):
+        with tx() as db:
+            auth.require_operator(db, token_of(request))
+            leads.close(db, lead_id)
+        return {"ok": True}
 
     @app.post("/api/admin/shops/{slug}/status")
     def set_status(request: Request, slug: str, data: Status):

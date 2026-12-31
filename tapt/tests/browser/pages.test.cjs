@@ -52,7 +52,7 @@ test('owner and operator pages', {timeout: 60000}, async () => {
   await check(await open('/login'), 'login')
   const setup = await kit.operator(page => check(page, 'welcome'))
   await check(setup, 'home')
-  for (const tab of ['Wallets', 'People']) {
+  for (const tab of ['Requests', 'Wallets', 'People']) {
     await setup.getByRole('link', {name: tab}).click()
     await check(setup, `home-${tab.toLowerCase()}`)
   }
@@ -127,9 +127,9 @@ test('a card reads clearly in any colors a shop picks', {timeout: 60000}, async 
       for (const accent of [color, '#ffffff', '#000000', colors[(n * 37 + 11) % colors.length]]) {
         const card = cardView({slug: 'x', name: 'X', kind: 'punch', reward: 'Tea', goal: 3, color, accent}, {stamps: 1})
         const get = name => card.style.getPropertyValue(`--${name}`)
-        // The card darkens or lightens toward one corner by up to 16% of its shade, and the pressed shape adds 13% more.
+        // The card darkens or lightens toward its lower edge by up to 7%.
         const part = (hex, at) => parseInt(hex.slice(at, at + 2), 16)
-        const corner = '#' + [1, 3, 5].map(at => Math.round(.72 * part(color, at) + .28 * part(get('shade'), at)).toString(16).padStart(2, '0')).join('')
+        const corner = '#' + [1, 3, 5].map(at => Math.round(.93 * part(color, at) + .07 * part(get('shade'), at)).toString(16).padStart(2, '0')).join('')
         for (const back of [color, corner]) {
           for (const [name, needs] of [['on-brand', 4.5], ['accent-text', 4.5], ['accent', 3]]) least[name] = Math.min(least[name] ?? 99, contrast(get(name), back) / needs)
         }

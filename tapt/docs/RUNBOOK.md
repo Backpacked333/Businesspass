@@ -21,7 +21,8 @@
    python manage.py create-operator you@example.com
    ```
 
-7. **Check.** `/healthz` should say `{"ok": true}`. Add a test shop, then join, stamp, undo and redeem with a real iPhone and a real Android phone. Print the sign and scan it from the paper. Pause the test shop when done.
+7. **Home page.** `/` says cards work in Apple Wallet and Google Wallet. If either isn’t connected yet, take that question out of `pages/landing.html` before you launch.
+8. **Check.** `/healthz` should say `{"ok": true}`. Add a test shop, then join, stamp, undo and redeem with a real iPhone and a real Android phone. Print the sign and scan it from the paper. Pause the test shop when done.
 
 ## Add a shop
 
@@ -31,6 +32,10 @@
 4. Choose Invite owner and send them the link privately. It works once, within 72 hours. If the email already has an account, you're asked to confirm before it gets this shop too.
 
 5. To offer wallet cards, connect Apple or Google first ([WALLET.md](WALLET.md)). Then fill in the shop's contact details under Shop and choose Turn on beside Wallet cards.
+
+## Answer a request
+
+Cards sent from the home page wait in `/admin` under Requests. No email is sent, so look there daily. Get in touch, then choose Set up shop to start with their card, or Remove. Both delete the request.
 
 ## Set up a counter tablet
 

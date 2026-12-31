@@ -1,5 +1,6 @@
 # Handoff
-Latest: the premium redesign is built and tested, see `decisions/sde/premium-redesign.md`. It adds migration `005_marks.sql`, which must run before the new version is released.
+Latest: the home page and our own icons are built and tested, see `decisions/sde/landing-page.md`. They add migration `006_leads.sql`, which must run before the new version is released.
+Before that: the premium redesign is built and tested, see `decisions/sde/premium-redesign.md`. It adds migration `005_marks.sql`, which must run before the new version is released.
 To: the owners. Wallet passed QA and security review. It has never met a real Apple or Google account.
 Runbook: `tapt/docs/RUNBOOK.md`. Wallet guide: `tapt/docs/WALLET.md`.
 

@@ -31,8 +31,8 @@ export function brandFields(shop, locked = false) {
     kinds.punch, kinds.points), look(shop)]
 }
 
-// Pairs that look good together: the card, then its foil.
-const PALETTES = [['Forest and lime', '#153821', '#def893'], ['Midnight and gold', '#14213d', '#f3c77b'], ['Plum and peach', '#39234e', '#ffd7ad'],
+// Pairs that look good together: the card, then its stamps.
+export const PALETTES = [['Forest and lime', '#153821', '#def893'], ['Midnight and gold', '#14213d', '#f3c77b'], ['Plum and peach', '#39234e', '#ffd7ad'],
   ['Espresso and cream', '#3b2417', '#f1dcc0'], ['Ink and coral', '#17171a', '#ff8a70'], ['Brick and shell', '#a63a24', '#ffe3cf'],
   ['Ocean and mint', '#0b4650', '#a9f0d1'], ['Rose and wine', '#f7d6d9', '#7a1f3d'], ['Sand and ink', '#eadfca', '#26221c'],
   ['Cobalt and sky', '#1c3fa8', '#cfe1ff'], ['Butter and forest', '#f6d879', '#1f4a33'], ['White and black', '#ffffff', '#111110']]
@@ -41,14 +41,14 @@ const PALETTES = [['Forest and lime', '#153821', '#def893'], ['Midnight and gold
 function look(shop) {
   const color = field('Card color', 'color', {type: 'color', value: shop.color}), accent = field('Accent color', 'accent', {type: 'color', value: shop.accent})
   const [one, two] = [color, accent].map(part => part.querySelector('input'))
-  const pairs = PALETTES.map(([name, brand, foil]) => {
+  const pairs = PALETTES.map(([name, brand, stamp]) => {
     const button = h('button', {type: 'button', title: name, 'aria-label': name, onclick: () => {
       one.value = brand
-      two.value = foil
+      two.value = stamp
       one.dispatchEvent(new Event('input', {bubbles: true}))
     }})
     button.style.setProperty('--brand', brand)
-    button.style.setProperty('--accent', foil)
+    button.style.setProperty('--accent', stamp)
     return button
   })
   const press = () => pairs.forEach((button, n) => button.setAttribute('aria-pressed', String(PALETTES[n][1] === one.value && PALETTES[n][2] === two.value)))

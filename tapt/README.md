@@ -4,10 +4,11 @@ Digital punch cards and points cards for local shops. Customers scan a sign and 
 
 | Page | Who uses it |
 | --- | --- |
+| `/` | Shop owners: what it is, and a card they can design and send in |
 | `/s/{shop}` | Customers: join, show the card, open the menu or review link |
 | `/counter` | Staff: scan, stamp, undo, use a reward, replace a lost card |
 | `/manage/{shop}` | Owners: visits, busiest times, who's regular or slipping away, member list, team, counter devices, sign, card design |
-| `/admin` | Operators: every shop, wallets, invites, pausing |
+| `/admin` | Operators: every shop, requests from the home page, wallets, invites, pausing |
 
 ## Run it locally
 
@@ -47,6 +48,7 @@ The browser tests scan real QR codes through a fake camera. They don't replace t
 - `service/`: Python. `ledger.py` holds the stamp and reward rules, `auth.py` sign-in and devices, `web.py` the routes.
 - `pages/` and `static/`: plain HTML, CSS and JavaScript with no build step.
 - `migrations/`: numbered SQL files. `python manage.py migrate` applies new ones.
+- `tools/draw.py`: draws every stamp shape and interface icon. Change a shape there and run it, rather than editing `static/marks.js` or `static/icons.js`.
 - `tools/measure.py`: a separate tool that estimates whether a campaign made money. See [docs/MEASURE.md](docs/MEASURE.md).
 
 - `service/wallet*.py`, `issuers.py`, `art.py`, `outbox.py` and `courier.py`: Apple Wallet and Google Wallet cards. See [docs/WALLET.md](docs/WALLET.md).

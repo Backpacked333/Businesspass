@@ -3,6 +3,11 @@ Phase: Delivery Complete (Phase 6) for wallet. Not deployed: that needs the owne
 Specs approved 2026-12-30: live service, points, wallet. ADRs: 001 stack and hosting, 002 devices and ledger, 003 points, 004 wallet.
 Name: Punch Pass, chosen 2026-12-30. Internal names keep `tapt`. Confirmed after the owners saw the name conflicts, see handoff.
 
+## Home page and icons, 2026-12-31
+- [x] Home page with card maker and requests
+- [x] Our own stamp shapes and interface icons, used everywhere
+- [x] Server and browser tests
+
 ## Premium redesign, 2026-12-31
 - [x] Stamp shapes shared by the web card, wallet card and sign
 - [x] Every screen redesigned, with an app layout for owners and operators

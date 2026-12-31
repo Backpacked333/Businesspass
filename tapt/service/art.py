@@ -9,7 +9,7 @@ from functools import lru_cache
 from math import ceil
 from typing import NamedTuple
 
-from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from . import marks
 from .config import ROOT
@@ -58,7 +58,7 @@ def pairs(shop: dict, prizes: list) -> set[tuple[int, int]]:
 
 def tag(shop: dict, prizes: list) -> str:
     """Changes whenever the pictures do, so saved copies can be kept forever."""
-    seed = repr((look(shop, prizes), shop["name"], shop["logo_tag"], 2))
+    seed = repr((look(shop, prizes), shop["name"], shop["logo_tag"], 3))
     return hashlib.sha256(seed.encode()).hexdigest()[:12]
 
 
@@ -75,22 +75,10 @@ def _mix(color: str, other: str, share: float) -> tuple:
     return tuple(round(x + (y - x) * share) for x, y in zip(a, b))
 
 
-def _press(image, name: str, x: float, y: float, side: float, fill, turn: float = 0):
+def _press(image, name: str, x: float, y: float, side: float, fill):
     """Draw a shape centered on a point."""
     shape = marks.mask(name, round(side))
-    if turn:
-        shape = shape.rotate(turn, Image.Resampling.BICUBIC, expand=True)
     image.paste(fill, (round(x - shape.width / 2), round(y - shape.height / 2)), shape)
-
-
-@lru_cache(maxsize=32)
-def _ground(mark: str, color: str, size: tuple) -> Image.Image:
-    """The shop's color with its shape pressed into it, large and cropped, as on the web card."""
-    width, height = (side * SHARP for side in size)
-    image = Image.new("RGB", (width, height), color)
-    shade = "#000000" if text_on(color) == "#ffffff" else "#ffffff"
-    _press(image, mark, width * .86, height * .52, max(width * .52, height * 1.2), _mix(color, shade, .13), 14)
-    return image
 
 
 def _font(text: str, size: float):
@@ -106,30 +94,12 @@ def _known():
     return frozenset(pdfmetrics.getFont("TaptSign-Display").face.charToGlyph)
 
 
-@lru_cache(maxsize=32)
-def _foil(accent: str, side: int) -> Image.Image:
-    """The accent color lit from the top left, like pressed foil."""
-    light, dark = _mix(accent, "#ffffff", .42), _mix(accent, "#000000", .16)
-    falling = Image.linear_gradient("L").resize((side, side))
-    ramp = ImageChops.add(falling, falling.rotate(90), 2)  # Dark at the top left, white at the bottom right.
-    return Image.composite(Image.new("RGB", (side, side), dark), Image.new("RGB", (side, side), light), ramp)
-
-
 def _coin(image, look: "Look", x, y, r, name: str, on: bool, prize: bool = False):
-    """One place on the card: a foil coin once it's earned, and an empty dent before that."""
-    draw, ink = ImageDraw.Draw(image), text_on(look.color)
+    """One place on the card: a coin with the shape cut through it once it's earned, and a quiet spot before that."""
     box = tuple(round(v) for v in (x - r, y - r, x + r, y + r))
-    if on:
-        side = box[2] - box[0]
-        disc = Image.new("L", (side, side))
-        ImageDraw.Draw(disc).ellipse((0, 0, side - 1, side - 1), fill=255)
-        image.paste(_foil(look.accent, side), box[:2], disc)
-        draw.ellipse((x - r * .88, y - r * .88, x + r * .88, y + r * .88), outline=_mix(look.accent, text_on(look.accent), .22),
-                     width=max(1, round(.03 * r)))
-        return _press(image, name, x, y, r * 1.12, text_on(look.accent))
-    draw.ellipse(box, fill=_mix(look.color, "#000000" if ink == "#ffffff" else "#ffffff", .2),
-                 outline=look.accent if prize else _mix(look.color, ink, .3), width=max(2, round((.055 if prize else .035) * r)))
-    _press(image, name, x, y, r * 1.06, look.accent if prize else _mix(look.color, ink, .34))
+    ImageDraw.Draw(image).ellipse(box, fill=look.accent if on else _mix(look.color, text_on(look.color), .13))
+    if on or prize:
+        _press(image, name, x, y, r * 1.06, look.color if on else look.accent)
 
 
 def _stamps(image, look: Look, filled: int, size: tuple):
@@ -175,7 +145,8 @@ def _bar(image, look: Look, filled: int, reached: int, size: tuple):
 
 @lru_cache(maxsize=256)
 def strip(look: Look, filled: int, reached: int, size: tuple = STRIP, scale: float = 1) -> bytes:
-    image = _ground(look.mark, look.color, size).copy()
+    # One flat color, so the picture runs straight into the rest of the pass.
+    image = Image.new("RGB", (size[0] * SHARP, size[1] * SHARP), look.color)
     if look.points:
         _bar(image, look, filled, reached, size)
     else:

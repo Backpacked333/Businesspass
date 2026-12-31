@@ -5,3 +5,4 @@
 - [points](points.md): points cards
 - [wallet](wallet.md): live Apple and Google Wallet cards
 - [premium-redesign](premium-redesign.md): stamp shapes, screens and owner reports
+- [landing-page](landing-page.md): home page, card requests and our own icons

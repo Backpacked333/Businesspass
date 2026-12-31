@@ -9,7 +9,6 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 
-from . import marks
 from .config import ROOT
 from .db import Refused
 
@@ -96,20 +95,6 @@ def _font(text, bold):
     return "DejaVuSans-Bold" if bold else "DejaVuSans"
 
 
-def _press(page, name, x, y, size):
-    """The shop's stamp shape, centered on a point and tilted as on the card."""
-    page.saveState()
-    page.translate(x, y)
-    page.rotate(14)
-    page.scale(size / marks.BOX, -size / marks.BOX)  # The shapes count down from the top.
-    page.translate(-marks.BOX / 2, -marks.BOX / 2)
-    path = page.beginPath()
-    for command, numbers in marks.steps(name):
-        {"M": path.moveTo, "L": path.lineTo, "C": path.curveTo, "Z": path.close}[command](*numbers)
-    page.drawPath(path, stroke=0, fill=1)
-    page.restoreState()
-
-
 def sign_pdf(shop: dict, url: str, size: str = "letter") -> bytes:
     """A tall ticket: the shop's color and reward above, a torn edge, then the code to scan."""
     if reason := problem(shop):
@@ -128,14 +113,6 @@ def sign_pdf(shop: dict, url: str, size: str = "letter") -> bytes:
 
     page.setFillColorRGB(*_rgb(shop["color"]))
     page.rect(0, seam, width, height - seam, stroke=0, fill=1)
-    page.saveState()
-    above = page.beginPath()
-    above.rect(0, seam, width, height - seam)
-    page.clipPath(above, stroke=0)
-    page.setFillColorRGB(*((0, 0, 0) if ink == "#ffffff" else (1, 1, 1)))
-    page.setFillAlpha(.14)
-    _press(page, shop["mark"], width - 20 * unit, height - 26 * unit, 74 * unit)
-    page.restoreState()
     page.setFillColorRGB(1, 1, 1)
     for x in (0, width):
         page.circle(x, seam, 3.2 * unit, stroke=0, fill=1)

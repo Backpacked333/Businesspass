@@ -48,7 +48,7 @@ class Case(unittest.TestCase):
 
     def setUp(self):
         with db.tx() as conn:
-            conn.execute("TRUNCATE shops, accounts, throttles RESTART IDENTITY CASCADE")
+            conn.execute("TRUNCATE shops, accounts, throttles, leads RESTART IDENTITY CASCADE")
 
     # --- data ---
 

@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="application-name" content="{{product}}">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{{product}} | Punch cards that live on your customer’s phone</title>
+  <meta name="description" content="A loyalty card for local shops. Customers scan your sign to get it, you scan them to stamp it, and there’s no app to download. From Vantage Solutions.">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="canonical" href="{{address}}/">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="{{address}}/">
+  <meta property="og:title" content="{{product}}: the punch card nobody loses">
+  <meta property="og:description" content="Your shop’s loyalty card, on your customer’s phone.">
+  <meta property="og:image" content="{{address}}/static/home/share.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/mona-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/card.css">
+  <link rel="stylesheet" href="/static/landing.css">
+  <script type="module" src="/static/landing.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the page</a>
+  <header>
+    <p class="brand"><a class="name" href="/">{{product}}</a> <a class="by" href="https://www.vantagesolve.com">by Vantage Solutions</a></p>
+    <nav aria-label="Main"><a href="#how">How it works</a><a href="#owners">For owners</a><a href="#good">Good to know</a><a class="in" href="/login">Shop sign in</a></nav>
+  </header>
+  <main id="main">
+    <section class="hero">
+      <h1>The punch card nobody loses</h1>
+      <p class="lead">Your shop’s loyalty card, right on your customer’s phone. They scan once to get it. You scan once to stamp it.</p>
+      <p class="go"><a class="cta" href="#make">Make your card</a><a class="more" href="#how">See how it works</a></p>
+      <div class="fan" role="group" aria-label="Sample cards"></div>
+      <p class="hint" role="status">Tap the card to stamp it</p>
+    </section>
+
+    <section class="how" id="how">
+      <h2>Two scans and you’re done</h2>
+      <ol>
+        <li>
+          <h3>They scan your sign</h3>
+          <p>Your card opens on their phone. No app, no password, nothing they have to fill in.</p>
+          <div class="scene"><img src="/static/home/sign.webp" width="720" height="932" alt="A yellow counter sign for Juniper Coffee with a QR code" loading="lazy"></div>
+        </li>
+        <li>
+          <h3>You scan their card</h3>
+          <p>Any phone or tablet with a camera is your scanner. One visit, one stamp.</p>
+          <div class="scene" data-scene="stamped" aria-hidden="true"></div>
+        </li>
+        <li>
+          <h3>They come back for it</h3>
+          <p>The card keeps count, and tells your staff when there’s a free one waiting.</p>
+          <div class="scene" data-scene="ready" aria-hidden="true"></div>
+        </li>
+      </ol>
+    </section>
+
+    <section class="owners" id="owners">
+      <div class="told">
+        <h2>See who’s coming back</h2>
+        <p class="lead">Know your busy hours, who your regulars are, and who you haven’t seen in a while. A paper card can’t tell you any of it.</p>
+        <dl>
+          <div><dt>Regulars</dt><dd>98</dd><dd>Three visits or more</dd></div>
+          <div><dt>Just starting</dt><dd>49</dd><dd>Fewer than three visits</dd></div>
+          <div><dt>Slipping away</dt><dd>34</dd><dd>Not seen for 30 days</dd></div>
+        </dl>
+      </div>
+      <div class="tally">
+        <p class="readout" aria-hidden="true"><b>Wednesday, 8 AM</b><span>34 visits</span></p>
+        <div class="week" role="img" aria-label="Visits to a sample shop by day and hour. Mornings around 8 are the busiest, and Wednesday at 8 AM is the peak with 34 visits in eight weeks."></div>
+        <p class="note">Numbers from a sample shop, over eight weeks.</p>
+      </div>
+    </section>
+
+    <section class="make" id="make">
+      <div class="desk">
+        <h2>Make yours</h2>
+        <p class="lead">Pick a color and a stamp. This is the real card, just as your customers would see it.</p>
+        <div class="bench"><noscript>Turn on JavaScript to design a card here.</noscript></div>
+      </div>
+      <div class="proof" aria-label="Your card so far"></div>
+    </section>
+
+    <section class="good" id="good">
+      <h2>Good to know</h2>
+      <dl>
+        <div><dt>Do customers need an app?</dt><dd>No. The card opens in their browser, and giving a name or an email is up to them.</dd></div>
+        <div><dt>Can it go in Apple Wallet?</dt><dd>Yes, and Google Wallet too. The card updates there after every visit.</dd></div>
+        <div><dt>What if they get a new phone?</dt><dd>If they left an email, your staff can move the card across with every stamp on it.</dd></div>
+        <div><dt>Who can give out stamps?</dt><dd>Only your staff, each with their own PIN, so you can see who stamped what.</dd></div>
+        <div><dt>Can we do points instead?</dt><dd>Yes. Give points for every dollar spent, with up to ten rewards to save for.</dd></div>
+        <div><dt>What about privacy?</dt><dd>No ads and no tracking. Offers only go to people who said yes, and other shops never see your customers.</dd></div>
+      </dl>
+    </section>
+  </main>
+
+  <footer>
+    <div class="last">
+      <h2>Give them a reason to come back</h2>
+      <a class="cta" href="#make">Make your card</a>
+    </div>
+    <div class="line">
+      <p>{{product}} comes from <a href="https://www.vantagesolve.com">Vantage Solutions</a>, who build apps, websites and systems for businesses of any size.</p>
+      <nav aria-label="Footer"><a href="/login">Shop sign in</a><a href="/privacy">What we store</a></nav>
+    </div>
+  </footer>
+</body>
+</html>

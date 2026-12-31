@@ -59,14 +59,7 @@ function drawing(path) {
 export const icon = name => drawing(ICONS[name])
 export const mark = name => drawing((MARKS[name] ?? MARKS.star).path)
 
-/** The shop's shape pressed into the card, large and cropped. art.py and sign.py do the same. */
-export function emblem(shop) {
-  const svg = mark(shop.mark)
-  svg.setAttribute('class', 'emblem')
-  return svg
-}
-
-/** One place on the card. Foil once it's earned, a dent before that. */
+/** One place on the card. The shape shows once it's earned, and the gift always does. */
 function coin(name, on, fresh = false, prize = false) {
   return h('span', {className: ['coin', on && 'on', fresh && 'fresh', prize && 'goal'].filter(Boolean).join(' ')}, mark(name))
 }
@@ -106,7 +99,7 @@ export function tick(label, name, checked = false, hint = '') {
 const FIELD_FOR = {bad_email: 'email', email_used: 'email', bad_slug: 'slug', slug_taken: 'slug', weak_password: 'password',
   bad_pin: 'pin', weak_pin: 'pin', need_code: 'code', bad_code: 'code', bad_amount: 'amount', too_small: 'amount', receipt_needed: 'receipt', receipt_used: 'receipt',
   bad_timezone: 'timezone', bad_phone: 'phone', bad_location: 'location', bad_certificate: 'file', wrong_request: 'file', identity_locked: 'file',
-  bad_account: 'file'}
+  bad_account: 'file', bad_contact: 'contact'}
 
 /** A form that blocks double submits and shows failures next to its button. */
 export function form(children, onsubmit, props = {}) {
@@ -208,8 +201,8 @@ const textOn = color => contrast('#ffffff', color) >= 4.5 ? '#ffffff' : '#000000
 export function paint(node, shop) {
   const text = textOn(shop.color)
   const shade = text === '#ffffff' ? '#000000' : '#ffffff'  // The card's shading only ever helps its text.
-  const deep = '#' + [1, 3, 5].map(at => Math.round(.72 * parseInt(shop.color.slice(at, at + 2), 16)
-    + .28 * parseInt(shade.slice(at, at + 2), 16)).toString(16).padStart(2, '0')).join('')
+  const deep = '#' + [1, 3, 5].map(at => Math.round(.93 * parseInt(shop.color.slice(at, at + 2), 16)
+    + .07 * parseInt(shade.slice(at, at + 2), 16)).toString(16).padStart(2, '0')).join('')
   const reads = Math.min(contrast(shop.accent, shop.color), contrast(shop.accent, deep))
   const accent = reads >= 3 ? shop.accent : text
   const button = contrast(shop.color, PAGE) >= 3 ? shop.color : INK
@@ -239,7 +232,7 @@ export function cardView(shop, card, brief = false, before = null) {
   const grid = h('div', {className: 'stamps', 'aria-hidden': 'true'}, Array.from({length: goal}, (_, n) =>
     coin(n === goal - 1 ? 'gift' : shop.mark, n < stamps, before && n >= before.stamps, n === goal - 1)))
   grid.style.setProperty('--columns', columns)
-  const node = h('article', {className: 'pass', 'aria-label': `${shop.name} loyalty card`}, emblem(shop), passHead(shop),
+  const node = h('article', {className: 'pass', 'aria-label': `${shop.name} loyalty card`}, passHead(shop),
     h('h2', {className: long(shop.reward)}, shop.reward, h('em', {}, card.code && stamps && stamps < goal ? `${goal - stamps} more ${goal - stamps === 1 ? 'visit' : 'visits'} to go` : `after ${goal} visits`)),
     grid,
     rewards > 0 && h('div', {className: before && rewards > before.rewards ? 'ready fresh' : 'ready'}, icon('gift'),
@@ -256,7 +249,7 @@ export const dollars = cents => (cents / 100).toLocaleString(undefined, {style: 
 /** A points card: the balance, then every reward and how far off it is. */
 function pointsView(shop, card, brief, before) {
   const balance = card.points ?? 0
-  return paint(h('article', {className: 'pass', 'aria-label': `${shop.name} loyalty card`}, emblem(shop), passHead(shop),
+  return paint(h('article', {className: 'pass', 'aria-label': `${shop.name} loyalty card`}, passHead(shop),
     h('h2', {className: 'count'}, card.points === undefined ? 'Earn points' : [h('b', {}, balance.toLocaleString()), balance === 1 ? ' point' : ' points'],
       h('em', {}, `${points(shop.points_per_dollar)} per $1`)),
     !brief && h('ul', {className: 'prizes'}, shop.prizes.map(prize => {
@@ -316,7 +309,7 @@ export const swatch = shop => paint(h('span', {className: 'swatch', 'aria-hidden
 export function signView(shop, qr, address) {
   const first = shop.prizes?.[0]
   return paint(h('figure', {className: 'sign', role: 'img', 'aria-label': `Preview of the ${shop.name} sign`},
-    h('div', {className: 'sign-top'}, emblem(shop), passHead(shop), h('b', {}, shop.kind === 'points' ? 'Earn points' : shop.reward),
+    h('div', {className: 'sign-top'}, passHead(shop), h('b', {}, shop.kind === 'points' ? 'Earn points' : shop.reward),
       h('span', {}, shop.kind === 'points' ? `${points(shop.points_per_dollar)} per $1.${first ? ` ${first.name} at ${points(first.cost)}` : ''}` : `after ${shop.goal} visits`)),
     h('div', {className: 'sign-foot'}, h('img', {src: svgUrl(qr), alt: ''}), h('div', {}, h('b', {}, 'Scan to get your card'), h('span', {}, 'Point your phone’s camera at the code.')),
       h('small', {}, address))), shop)

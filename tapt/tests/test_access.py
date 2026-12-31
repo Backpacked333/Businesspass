@@ -10,7 +10,7 @@ from tests.base import PASSWORD, Case
 
 PAGES = {"/", "/login", "/welcome", "/counter", "/pair", "/admin", "/manage", "/manage/{slug}",
          "/s/{slug}", "/privacy", "/healthz", "/counter.webmanifest"}
-PUBLIC = {"/api/shops/{slug}", "/api/shops/{slug}/join", "/api/shops/{slug}/open", "/api/shops/{slug}/logo",
+PUBLIC = {"/api/leads", "/api/shops/{slug}", "/api/shops/{slug}/join", "/api/shops/{slug}/open", "/api/shops/{slug}/logo",
           "/api/login", "/api/logout", "/api/welcome", "/api/welcome/finish", "/api/counter/pair",
           "/api/counter/logout", "/api/shops/{slug}/wallet/apple", "/api/shops/{slug}/wallet/google",
           "/wallet/logo/{slug}/{tag}.png", "/wallet/art/{slug}/{tag}/{filled}-{reached}.png", "/wallet/apple/v1/log",
@@ -29,6 +29,7 @@ BODIES = {
     "/api/admin/shops/{slug}/status": {"status": "paused"},
     "/api/admin/shops/{slug}/owners": {"email": "x@example.com"},
     "/api/admin/shops/{slug}/owners/{account_id}/remove": {},
+    "/api/admin/leads/{lead_id}/close": {},
     "/api/admin/operators": {"email": "x@example.com"},
     "/api/admin/accounts/{account_id}/reset": {},
     "/api/admin/accounts/{account_id}/access": {"allowed": False},
@@ -66,7 +67,7 @@ class Access(Case):
         return web.post(url, BODIES[path], status)
 
     def snapshot(self):
-        tables = ("shops", "members", "events", "staff", "devices", "account_shops", "links", "accounts")
+        tables = ("shops", "members", "events", "staff", "devices", "account_shops", "links", "accounts", "leads")
         return {t: self.sql(f"SELECT to_jsonb(x) AS row FROM {t} x ORDER BY 1") for t in tables}
 
     def test_every_protected_route_refuses_outsiders(self):
