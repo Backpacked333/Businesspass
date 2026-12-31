@@ -88,8 +88,12 @@ test('owner and operator pages', {timeout: 60000}, async () => {
   await owner.getByText('Details erased').waitFor()
   await owner.getByRole('link', {name: 'Shop', exact: true}).click()
   await owner.locator('.preview .wallet').waitFor()
-  await press(owner, 'In a browser')
+  await press(owner, 'Browser')
   await owner.locator('.preview .pass').waitFor()
+  await owner.getByText('Gradient', {exact: true}).click()
+  await owner.getByText('Apple Wallet only allows one flat color').waitFor()
+  await owner.getByLabel('Stamp color').fill(await owner.getByLabel('Main color').inputValue())
+  await owner.getByText('hard to see on this background').waitFor()
 })
 
 test('points pages', {timeout: 60000}, async () => {
@@ -121,17 +125,22 @@ test('a card reads clearly in any colors a shop picks', {timeout: 60000}, async 
   const page = await open('/s/forma', kit.phone)
   const worst = await page.evaluate(async () => {
     const {cardView} = await import('/static/ui.js')
-    const {contrast} = await import('/static/glass.js')
+    const {contrast, mix} = await import('/static/color.js')
     const steps = ['00', '33', '66', '99', 'cc', 'ff']
     const colors = steps.flatMap(r => steps.flatMap(g => steps.map(b => `#${r}${g}${b}`)))
     const least = {}
     for (const [n, color] of colors.entries()) {
-      for (const accent of [color, '#ffffff', '#000000', colors[(n * 37 + 11) % colors.length]]) {
-        const card = cardView({slug: 'x', name: 'X', kind: 'punch', reward: 'Tea', goal: 3, scene: 'solid', seed: 0, color, color2: color, color3: color, glass: 'color', accent, shape: 'round', mark: 'star'}, {stamps: 1})
-        const get = name => card.style.getPropertyValue(`--${name}`)
-        for (const [name, needs] of [['on-brand', 4.5], ['accent', 3]]) least[name] = Math.min(least[name] ?? 99, contrast(get(name), color) / needs)
-        for (const [text, back] of [['on-accent', 'accent'], ['on-button', 'button'], ['on-brand', 'body']]) least[text] = Math.min(least[text] ?? 99, contrast(get(text), get(back)) / 4.5)
-        least.button = Math.min(least.button ?? 99, contrast(get('button'), '#ffffff') / 3)
+      const other = colors[(n * 37 + 11) % colors.length]
+      for (const [color2, accent] of [[color, color], [other, '#ffffff'], ['#ffffff', '#000000'], [colors[(n * 61 + 5) % colors.length], other]]) {
+        const card = cardView({slug: 'x', name: 'X', kind: 'punch', reward: 'Tea', goal: 3, style: 'dots', shape: 'round', mark: 'star', fill: color2 === color ? 'solid' : 'gradient', color, color2, accent}, {stamps: 1})
+        const get = name => card.style.getPropertyValue(`--${name}`), note = (name, ratio) => { least[name] = Math.min(least[name] ?? 99, ratio) }
+        // All along the background, from where its gradient starts to where it ends.
+        for (let along = 0; along <= 1; along += .125) {
+          const back = mix(get('brand'), get('end'), along)
+          for (const [name, needs] of [['on-brand', 4.5], ['soft', 4.5], ['stamp', 3]]) note(name, contrast(get(name), back) / needs)
+        }
+        note('on-button', contrast(get('on-button'), get('button')) / 4.5)
+        note('button', contrast(get('button'), '#ffffff') / 3)
       }
     }
     return least

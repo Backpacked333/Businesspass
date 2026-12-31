@@ -2,17 +2,18 @@
 import io
 import unicodedata
 
-from PIL import Image
 from reportlab.graphics.barcode.qr import QrCodeWidget
+from reportlab.lib.colors import Color
 from reportlab.lib.pagesizes import A5, letter
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 
-from . import marks, scene
+from . import letters
 from .config import ROOT
 from .db import Refused
+from .look import shades
 
 SIZES = {"letter": letter, "a5": A5}
 for _name in ("TaptSign-Display", "TaptSign-Text", "DejaVuSans", "DejaVuSans-Bold"):
@@ -38,52 +39,6 @@ def qr_svg(value: str) -> str:
 
 def _rgb(color: str):
     return tuple(int(color[i:i + 2], 16) / 255 for i in (1, 3, 5))
-
-
-def _luminance(color: str) -> float:
-    r, g, b = (c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4 for c in _rgb(color))
-    return .2126 * r + .7152 * g + .0722 * b
-
-
-def contrast(a: str, b: str) -> float:
-    dark, light = sorted((_luminance(a), _luminance(b)))
-    return (light + .05) / (dark + .05)
-
-
-def text_on(color: str) -> str:
-    """White wherever it reads well, otherwise black. One of them always reaches 4.5:1."""
-    return "#ffffff" if contrast("#ffffff", color) >= 4.5 else "#000000"
-
-
-def colors(shop: dict) -> tuple:
-    """The three a scene is painted from."""
-    return (shop["color"],) * 3 if shop["scene"] == "solid" else (shop["color"], shop["color2"], shop["color3"])
-
-
-def glyph(shop: dict) -> str:
-    """The color of a shape on the shop's glass. discOf in static/glass.js does the same."""
-    if shop["glass"] == "clear":
-        return text_on(shop["color"])
-    ground = shop["accent"] if shop["glass"] == "color" else "#dcdcdc"
-    return next((c for c in colors(shop) if contrast(c, ground) >= 4.5), text_on(ground))
-
-
-def body(shop: dict) -> str:
-    """The flat color Wallet puts around the picture on a pass. bodyOf in static/glass.js does the same."""
-    return scene.between(*colors(shop)[:2], text_on(shop["color"]) == "#ffffff")
-
-
-GLASS = {"clear": scene.CLEAR, "frost": scene.FROST, "color": scene.COLOR}
-BADGE = 11  # The size of the glass badge, in hundredths of the sign's width.
-
-
-def _top(shop: dict, ratio: float) -> Image.Image:
-    """The shop's scene as it's printed, with a glass badge when there's no logo."""
-    painted = scene.Scene(shop["scene"], shop["seed"], colors(shop), text_on(shop["color"]) == "#ffffff", shop["accent"], 375, 375 * ratio)
-    r, center = 375 * BADGE / 200, 375 * (8 + BADGE / 2) / 100
-    square = shop["shape"] == "square"
-    pieces = [] if shop.get("logo") else [((center, center, r, r, r * .64 if square else r), GLASS[shop["glass"]], square)]
-    return Image.fromarray(painted.paint(painted.ground(1500), pieces))
 
 
 def problem(shop: dict) -> str:
@@ -139,19 +94,25 @@ def sign_pdf(shop: dict, url: str, size: str = "letter") -> bytes:
     page = Canvas(out, pagesize=(width, height), pageCompression=1)
     page.setTitle(f"{shop['name']} loyalty sign")
     seam = height * .47
-    ink = text_on(shop["color"])
-    page.drawImage(ImageReader(_top(shop, (height - seam) / width)), 0, seam, width, height - seam)
+    ground, end, ink, soft, _, title = shades(shop)
+
+    page.saveState()
+    top_half = page.beginPath()
+    top_half.rect(0, seam, width, height - seam)
+    page.clipPath(top_half, stroke=0, fill=0)
+    page.linearGradient(width * .4, height, width * .6, seam, [Color(*_rgb(c)) for c in (ground, end)])
+    page.restoreState()
     page.setFillColorRGB(1, 1, 1)
     for x in (0, width):
         page.circle(x, seam, 3.2 * unit, stroke=0, fill=1)
-    page.setFillColorRGB(*_rgb(shop["color"]))
+    page.setFillColorRGB(*_rgb(end))
     dots = 44
     for n in range(dots + 1):
         page.circle(6 * unit + n * (width - 12 * unit) / dots, seam - 1.1 * unit, .32 * unit, stroke=0, fill=1)
 
-    def block(text, x, room, points, max_lines, color, bold=True, top=None, bottom=None, leading=1.04):
+    def block(text, x, room, points, max_lines, color, bold=True, top=None, bottom=None, leading=1.04, font=None):
         """Set text from its top edge down, or from its bottom edge up. Returns the far edge."""
-        font = _font(text, bold)
+        font = font or _font(text, bold)
         points, lines = _fit(text, font, points, room, max_lines)
         step = points * leading
         first = top - points * .76 if top is not None else bottom + points * .22 + step * (len(lines) - 1)
@@ -168,26 +129,21 @@ def sign_pdf(shop: dict, url: str, size: str = "letter") -> bytes:
     else:
         headline, detail = shop["reward"], f"after {shop['goal']} visits"
     full = width - 2 * margin
-    y = block(detail, margin, full, 4.6 * unit, 2, ink, bottom=seam + 7 * unit, leading=1.2)
+    y = block(detail, margin, full, 4.6 * unit, 2, soft, bottom=seam + 7 * unit, leading=1.2)
     # Sized so the tallest headline still clears the shop's name.
     points, most = (14.5 * unit, 2) if len(headline) <= 30 else (10 * unit, 3)
     block(headline, margin, full, points, most, ink, bottom=y + 2.6 * unit, leading=.98)
     top = height - margin
-    if shop.get("logo"):
+    if shop.get("logo") and shop["logo_wide"]:
+        page.drawImage(ImageReader(io.BytesIO(shop["logo"])), margin, top - 17 * unit, 54 * unit, 17 * unit,
+                       preserveAspectRatio=True, anchor="nw", mask="auto")
+    elif shop.get("logo"):
         side = 13 * unit
         page.drawImage(ImageReader(io.BytesIO(shop["logo"])), margin, top - side, side, side,
                        preserveAspectRatio=True, mask="auto")
         block(shop["name"], margin + side + 3 * unit, full - side - 3 * unit, 4.8 * unit, 2, ink, top=top - 4 * unit)
     else:
-        side = BADGE * unit
-        steps, scale = marks.steps(shop["mark"]), side * .55 / marks.BOX
-        shape = page.beginPath()
-        for command, n in steps:
-            at = [margin + side / 2 + (v - marks.BOX / 2) * scale if k % 2 == 0 else top - side / 2 - (v - marks.BOX / 2) * scale for k, v in enumerate(n)]
-            {"M": shape.moveTo, "L": shape.lineTo, "C": shape.curveTo, "Z": lambda *_: shape.close()}[command](*at)
-        page.setFillColorRGB(*_rgb(glyph(shop)))
-        page.drawPath(shape, stroke=0, fill=1, fillMode=0)
-        block(shop["name"], margin + side + 3 * unit, full - side - 3 * unit, 5.4 * unit, 2, ink, top=top - 3.4 * unit)
+        block(shop["name"], margin, full, 9.5 * unit, 2, title, top=top, leading=1, font=letters.printed(shop["lettering"], shop["name"]))
 
     modules = _matrix(url)
     # Four clear modules on every side, or some phones won't pick it up.

@@ -1,87 +1,79 @@
 // Where a shop chooses how its card looks. The app and the home page share it.
-import {SCENES, GLASSES, surface} from './glass.js'
+import {shades} from './color.js'
 import MARKS from './marks.js'
-import {field, h, mark, paint} from './ui.js'
+import {field, h, LETTERING, lettered, mark, paint} from './ui.js'
 
-const look = (name, scene, seed, [color, color2 = color, color3 = color2], glass = 'clear', accent = '#ffffff') => [name, {scene, seed, color, color2, color3, glass, accent}]
-
-/** Ready-made looks, each a starting point for the controls under them. */
+const look = (name, color, accent = '#ffffff', color2 = color) => [name, {fill: color2 === color ? 'solid' : 'gradient', color, color2, accent}]
+/** Ready-made colors, each a starting point for the controls under them. */
 export const LOOKS = [
-  look('Midnight', 'halo', 0, ['#050b2a', '#1238d6', '#7fd0ff']),
-  look('Peach', 'aurora', 2, ['#ffd9c2', '#ff9db0', '#ffc46b']),
-  look('Violet', 'aurora', 5, ['#2b0f6b', '#7a2ff0', '#ff4fa0'], 'frost'),
-  look('Meadow', 'silk', 3, ['#f4faef', '#b5e3c0', '#ffe9a8']),
-  look('Graphite', 'solid', 0, ['#17181c']),
-  look('Lagoon', 'silk', 4, ['#021c2b', '#00667f', '#3fd8d0'], 'frost'),
-  look('Haze', 'fade', 1, ['#e7e4ff', '#c9d6ff', '#ffd6ea'], 'frost'),
-  look('Ember', 'halo', 1, ['#2a0508', '#b3121d', '#ff6a3c']),
-  look('Espresso', 'silk', 1, ['#1c0b05', '#6e2f16', '#d98f5a']),
-  look('Sunrise', 'fade', 0, ['#ffcf33', '#ff9f43', '#ff7a7a']),
-  look('Forest', 'aurora', 7, ['#04211a', '#0b6b4d', '#5fe0a0'], 'color', '#def893'),
-  look('Pearl', 'solid', 0, ['#f2f2f4'], 'color', '#1d1d1f'),
+  look('Cream', '#fde9c4', '#d5401b'), look('Oxblood', '#5a1a1d', '#f5e6c8'), look('Volt', '#121212', '#e4ff3c'), look('Fern', '#1f4030', '#f7b9c6'),
+  look('Tide', '#9ad4e6', '#12355b'), look('Cobalt', '#1c4fd8'), look('Butter', '#ffd84d', '#1d1d1f'), look('Night', '#14213d', '#f3c77b'),
+  look('Violet', '#4a45f0', '#ffffff', '#8a3ff0'), look('Reef', '#0a5f8a', '#ffffff', '#0b7a68'), look('Lilac', '#e9e2ff', '#2a1a5e', '#cdbcff'), look('Brick', '#c93a22', '#ffe9d0'),
 ]
-const KEYS = ['scene', 'seed', 'color', 'color2', 'color3', 'glass', 'accent', 'shape']
-const SHAPES = {round: 'Round', square: 'Square'}
+const COLORS = ['fill', 'color', 'color2', 'accent']
+export const KEYS = ['name', 'reward', 'goal', 'style', 'lettering', ...COLORS, 'shape', 'mark']
+const STYLES = {icons: 'Icons', dots: 'Dots', number: 'Number'}, FILLS = {solid: 'Solid', gradient: 'Gradient'}, SHAPES = {round: 'Round', square: 'Square'}
 
 /** The look in a form, ready to draw or to send. */
-export const readLook = form => Object.fromEntries([...KEYS, 'mark'].map(key => [key, key === 'seed' ? Number(form.elements[key].value) : form.elements[key].value]))
+export const readLook = form => Object.fromEntries(['style', 'lettering', ...COLORS, 'shape', 'mark'].map(key => [key, form.elements[key].value]))
+
+/** A few stamps, enough to show what a choice does. */
+function sample({style, shape, mark: name}) {
+  if (style === 'number') return h('span', {className: 'mini number'}, h('b', {}, '5'), h('span', {}, h('i', {className: 'on'}), h('i', {className: 'on'}), h('i')))
+  return h('span', {className: `mini stamps ${style} ${shape}`}, [1, 1, 0].map(on => h('span', {className: on ? 'coin on' : 'coin'}, mark(name))))
+}
 
 /** Every control over a card's look. `folded` tucks the finer ones away until they're asked for. */
 export function studio(shop, folded = false) {
-  const current = {...LOOKS[0][1], shape: 'round', ...Object.fromEntries(Object.entries(shop).filter(([key]) => KEYS.includes(key) || key === 'mark'))}
+  const now = {...LOOKS[0][1], style: 'icons', lettering: 'retro', shape: 'round', mark: 'star'}
+  for (const key of Object.keys(now)) now[key] = shop[key] ?? now[key]
   const tiles = []  // Each tile, and what it shows of the look being made.
   const tile = part => {
-    const node = h('span', {className: 'tile', 'aria-hidden': 'true'}, h('i', {className: 'coin on'}, mark(current.mark)))
+    const node = h('span', {className: 'tile', 'aria-hidden': 'true'})
     tiles.push([node, part])
     return node
   }
-  const choice = (name, options, part) => h('div', {className: name === 'scene' ? 'tiles' : 'tiles few'}, Object.entries(options).map(([value, label]) =>
-    h('label', {}, h('input', {type: 'radio', name, value, checked: value === current[name]}), tile(now => ({...now, [name]: value, ...part?.(now)})), label)))
-  const color = (name, label) => field(label, name, {type: 'color', value: current[name]})
-  const seed = h('input', {type: 'hidden', name: 'seed', value: String(current.seed)})
-  const inks = [color('color', 'Main color'), color('color2', 'Second color'), color('color3', 'Third color')], tint = color('accent', 'Glass color')
-  const shuffle = h('button', {type: 'button', className: 'shuffle', onclick: () => {
-    seed.value = String((Number(seed.value) + 1 + Math.floor(Math.random() * 98)) % 100)
-    changed()
-  }}, 'Shuffle')
+  const choice = (name, options, pictured) => h('div', {className: pictured ? `tiles ${name === 'lettering' ? 'faces' : 'few'}` : 'either'}, Object.entries(options).map(([value, label]) =>
+    h('label', {}, h('input', {type: 'radio', name, value, checked: value === now[name]}), pictured && tile(its => ({...its, [name]: value, letters: name === 'lettering'})), h('span', {}, label))))
+  const part = (title, ...inside) => h('fieldset', {}, h('legend', {}, title), inside)
+  const color = (name, label) => field(label, name, {type: 'color', value: now[name]})
+  const second = color('color2', 'Fades into'), shape = part('Dot shape', choice('shape', SHAPES))
+  const wallet = h('p', {className: 'aside'}, 'Apple Wallet only allows one flat color, so the pass uses your main color. The gradient shows on the browser card and your sign.')
+  const faint = h('p', {className: 'aside', role: 'status'})
 
-  const ready = LOOKS.map(([name, its]) => h('button', {type: 'button', onclick: () => {
-    for (const [key, value] of Object.entries(its)) {
-      const inputs = node.querySelectorAll(`[name=${key}]`)
-      if (inputs[0].type === 'radio') inputs.forEach(input => { input.checked = input.value === value })
-      else inputs[0].value = String(value)
-    }
-    changed()
-  }}, tile(now => ({...its, shape: now.shape})), name))
+  const ready = LOOKS.map(([name, its]) => {
+    const button = h('button', {type: 'button', onclick: () => {
+      node.querySelectorAll('[name=fill]').forEach(input => { input.checked = input.value === its.fill })
+      for (const key of ['color', 'color2', 'accent']) node.querySelector(`[name=${key}]`).value = its[key]
+      node.dispatchEvent(new Event('input', {bubbles: true}))
+    }}, tile(shown => ({...shown, ...its, one: true})), name)
+    return [button, its]
+  })
   const finer = [
-    h('fieldset', {}, h('legend', {}, 'Background'), choice('scene', SCENES), shuffle, seed),
-    h('fieldset', {}, h('legend', {}, 'Colors'), h('div', {className: 'inks'}, inks)),
-    h('fieldset', {}, h('legend', {}, 'Glass'), choice('glass', GLASSES), h('div', {className: 'inks'}, tint)),
-    h('fieldset', {}, h('legend', {}, 'Stamps'), choice('shape', SHAPES)),
+    part('Background', choice('fill', FILLS), h('div', {className: 'inks'}, color('color', 'Main color'), second, color('accent', 'Stamp color')), wallet, faint),
+    shape,
   ]
-  const icons = h('fieldset', {}, h('legend', {}, 'Icon'), h('div', {className: 'shapes'}, Object.entries(MARKS).filter(([id]) => id !== 'gift').map(([id, {label}]) =>
-    h('label', {title: label}, h('input', {type: 'radio', name: 'mark', value: id, checked: id === current.mark}), mark(id), h('span', {className: 'hidden'}, label)))))
-  const node = h('div', {className: 'studio'}, h('fieldset', {}, h('legend', {}, 'Look'), h('div', {className: 'tiles'}, ready)),
-    folded ? [icons, h('details', {}, h('summary', {}, 'Fine-tune it'), finer)] : [...finer, icons])
+  const icons = part('Icon', h('div', {className: 'shapes'}, Object.entries(MARKS).filter(([id]) => id !== 'gift').map(([id, {label}]) =>
+    h('label', {title: label}, h('input', {type: 'radio', name: 'mark', value: id, checked: id === now.mark}), mark(id), h('span', {className: 'hidden'}, label)))))
+  const node = h('div', {className: 'studio'}, part('Style', choice('style', STYLES, true)),
+    !shop.logo_tag && part('Lettering', choice('lettering', LETTERING, true), h('p', {className: 'aside'}, 'For your name, until you add a logo.')), shop.logo_tag && h('input', {type: 'hidden', name: 'lettering', value: now.lettering}), part('Colors', h('div', {className: 'tiles'}, ready.map(([button]) => button))),
+    folded ? [icons, h('details', {}, h('summary', {}, 'Mix your own colors'), finer)] : [...finer, icons])
 
-  let waiting
-  const changed = () => node.dispatchEvent(new Event('input', {bubbles: true}))
   const draw = () => {
-    waiting = undefined
-    const pick = name => (node.querySelector(`[name=${name}]:checked`) ?? node.querySelector(`[name=${name}]`)).value
-    const now = Object.fromEntries([...KEYS, 'mark'].map(key => [key, key === 'seed' ? Number(pick(key)) : pick(key)]))
-    const plain = now.scene === 'solid'
-    shuffle.hidden = inks[1].hidden = inks[2].hidden = plain
-    tint.hidden = now.glass !== 'color'
-    ready.forEach((button, n) => button.setAttribute('aria-pressed', String(Object.entries(LOOKS[n][1]).every(([key, value]) =>
-      now[key] === value || plain && /seed|color[23]/.test(key) || key === 'accent' && now.glass !== 'color'))))
+    for (const key of Object.keys(now)) now[key] = (node.querySelector(`[name=${key}]:checked`) ?? node.querySelector(`[name=${key}]:not([type=radio])`)).value
+    second.hidden = wallet.hidden = now.fill === 'solid'
+    shape.hidden = now.style !== 'dots'
+    faint.textContent = shades(now).stamp === now.accent ? '' : 'That stamp color is hard to see on this background, so the card uses a clearer one.'
     for (const [tile, part] of tiles) {
-      const its = part(now)
-      tile.firstElementChild.matches('canvas') && tile.lastElementChild.replaceChildren(mark(now.mark))
-      paint(surface(tile, its), its)
+      const its = part(now), called = node.closest('form')?.elements.name?.value.trim() || 'Your shop'
+      tile.replaceChildren(its.letters ? lettered({...its, name: called}, 88, 30, 21) : its.one ? h('span', {className: 'one'}, mark(its.mark)) : sample(its))
+      paint(tile, its)
     }
+    for (const [button, its] of ready) button.setAttribute('aria-pressed', String(Object.entries(its).every(([key, value]) => now[key] === value || key === 'color2' && now.fill === 'solid')))
   }
-  node.addEventListener('input', () => { waiting ??= requestAnimationFrame(draw) })
+  node.addEventListener('input', draw)
   draw()
+  // The name sits outside these controls, and its lettering follows it.
+  requestAnimationFrame(() => node.closest('form')?.elements.name?.addEventListener('input', draw))
   return node
 }

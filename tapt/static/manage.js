@@ -432,7 +432,7 @@ function logo(shop) {
     const [file] = input.files
     if (file && await change('/logo', file.size > 2 * 1024 * 1024 ? await shrink(file) : file, 'Logo saved')) sendWallets()
   }})
-  return h('fieldset', {className: 'panel'}, h('legend', {}, 'Logo'), h('p', {}, 'PNG, JPEG or WebP. It appears on the card and the sign.'),
+  return h('fieldset', {className: 'panel'}, h('legend', {}, 'Logo'), h('p', {}, 'PNG, JPEG or WebP. One with a clear background looks best on the card. If it’s wide, it stands in for your name.'),
     h('p', {className: 'buttons'}, input, h('label', {for: 'logo', className: 'secondary'}, shop.logo_tag ? 'Change logo' : 'Upload logo'),
       shop.logo_tag && link('Remove logo', async () => { if (await change('/logo', new Blob([]), 'Logo removed')) sendWallets() })))
 }

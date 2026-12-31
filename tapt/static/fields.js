@@ -66,7 +66,6 @@ const readPrizes = form => [...form.querySelectorAll('.prize')].map(row => ({
 
 /** Turn the form's values into what the server expects for the chosen card type. */
 export function shopValues({prize_name, prize_cost, goal, points_per_dollar, ...values}, form) {
-  if (values.seed) values.seed = Number(values.seed)
   if (goal) values.goal = Number(goal)
   if (points_per_dollar) Object.assign(values, {points_per_dollar: Number(points_per_dollar), prizes: readPrizes(form)})
   return values

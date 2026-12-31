@@ -1,98 +1,142 @@
 /* The loyalty card and its typeface, shared by the app and the home page. paint() in ui.js sets the colors. */
 @font-face { font-family: "Mona Sans"; src: url(fonts/mona-sans.woff2) format("woff2"); font-weight: 200 900; font-stretch: 75% 125%; font-display: swap }
 @font-face { font-family: "Mona Sans"; src: url(fonts/mona-sans-ext.woff2) format("woff2"); font-weight: 200 900; font-stretch: 75% 125%; font-display: swap; unicode-range: U+20, U+A0, U+100-130, U+132-137, U+139-148, U+14A-14D, U+150-151, U+154-17E, U+192, U+1A0-1A1, U+1AF-1B0, U+1E6-1E7, U+218-21B, U+237, U+2C7, U+2DD, U+300-301, U+303-304, U+308-309, U+323, U+1E80-1E85, U+1E9E, U+1EF2-1EF9, U+20A9-20AA, U+20B8-20BA, U+20BF, U+2113 }
+@font-face { font-family: "Lettering script"; src: url(fonts/lettering/script.woff2) format("woff2"); font-display: swap }
+@font-face { font-family: "Lettering retro"; src: url(fonts/lettering/retro.woff2) format("woff2"); font-display: swap }
+@font-face { font-family: "Lettering classic"; src: url(fonts/lettering/classic.woff2) format("woff2"); font-display: swap }
+@font-face { font-family: "Lettering poster"; src: url(fonts/lettering/poster.woff2) format("woff2"); font-display: swap }
+@font-face { font-family: "Lettering vintage"; src: url(fonts/lettering/vintage.woff2) format("woff2"); font-display: swap }
+@font-face { font-family: "Lettering soft"; src: url(fonts/lettering/soft.woff2) format("woff2"); font-display: swap }
+@font-face { font-family: "Lettering fine"; src: url(fonts/lettering/fine.woff2) format("woff2"); font-display: swap }
 @property --fill { syntax: "<percentage>"; inherits: true; initial-value: 0% }
 
-/* The card: a painted surface with real glass on it, both drawn by glass.js. The plain styles here are what shows if a device can't draw them. */
-.pass { container-type: inline-size; position: relative; isolation: isolate; overflow: hidden; color: var(--on-brand); border-radius: 26px; padding: clamp(20px, 6.4vw, 28px);
-  background: var(--brand); box-shadow: 0 1px 2px #00000014, 0 30px 50px -24px #00000052 }
-.scene-on { position: relative; isolation: isolate }
-.scene-on > canvas { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; border-radius: inherit; pointer-events: none }
-.pass::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 1px #ffffff24, inset 0 1px #ffffff66, inset 0 -1px #ffffff1f }
-.pass-head { display: flex; align-items: center; gap: 12px; min-height: 42px; font-size: 1.0625rem; font-weight: 600; letter-spacing: -.015em }
+[hidden] { display: none !important }
+
+/* The card: flat color or one soft gradient, and crisp shapes. Nothing shines and nothing floats. */
+.pass { container-type: inline-size; position: relative; overflow: hidden; color: var(--on-brand); border-radius: 26px; padding: clamp(20px, 6.4vw, 28px); background: linear-gradient(170deg, var(--brand), var(--end)) }
+.pass-head { display: flex; align-items: center; gap: 10px; min-height: 42px; font-size: 1.0625rem; font-weight: 600; letter-spacing: -.015em }
 .pass-head img { width: 42px; height: 42px; object-fit: contain; border-radius: 12px }
-.pass-head .coin { width: 36px; margin: 0 }
-.pass h2 { font-size: clamp(1.75rem, 10.4cqw, 2.75rem); font-weight: 620; line-height: 1.04; letter-spacing: -.036em; margin: clamp(22px, 8cqw, 36px) 0 clamp(18px, 6cqw, 26px) }
+.pass-head .wide { width: auto; height: auto; max-width: min(78%, 250px); max-height: 74px; border-radius: 0 }
+.lettered { white-space: pre; line-height: 1.02; color: var(--title); font-weight: 400; letter-spacing: 0 }
+.lettered.script { font-family: "Lettering script", sans-serif }
+.lettered.retro { font-family: "Lettering retro", sans-serif }
+.lettered.classic { font-family: "Lettering classic", sans-serif }
+.lettered.poster { font-family: "Lettering poster", sans-serif }
+.lettered.vintage { font-family: "Lettering vintage", sans-serif }
+.lettered.soft { font-family: "Lettering soft", sans-serif }
+.lettered.fine { font-family: "Lettering fine", sans-serif }
+.lettered.modern { font-family: "Mona Sans", sans-serif; font-weight: 680; font-stretch: 100% }
+.pass h2 { font-size: clamp(1.75rem, 10.4cqw, 2.75rem); font-weight: 620; line-height: 1.04; letter-spacing: -.036em; margin: clamp(22px, 8cqw, 36px) 0 clamp(20px, 7cqw, 30px) }
 .pass h2.long { font-size: clamp(1.375rem, 7.2cqw, 2rem); line-height: 1.08 }
 .pass h2.count b { font-weight: 640; font-size: 1.7em; letter-spacing: -.05em; line-height: .9 }
-.pass em { display: block; margin-top: .55rem; font-style: normal; font-size: 1.0625rem; font-weight: 550; font-stretch: 100%; line-height: 1.3; letter-spacing: -.012em }
-.stamps { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: clamp(8px, 3cqw, 14px) }
-.coin { display: grid; place-items: center; width: min(100%, 64px); aspect-ratio: 1; flex: none; justify-self: center; border-radius: 50%; color: #0000; background: color-mix(in srgb, var(--on-brand) 9%, #0000); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-brand) 9%, #0000) }
-.coin svg { width: 55%; height: 55% }
-.coin.goal:not(.on) { color: var(--on-brand) }
-.coin.on { color: var(--glyph); background: var(--disc); box-shadow: inset 0 1px #ffffff59, 0 1px 2px #00000029, 0 9px 14px -8px #0000006b }
-.drawn :is(.coin, .ready) { background: none; box-shadow: none }
-.ready { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 20px; padding: 14px; border-radius: 99px; background: var(--disc); color: var(--glyph); font-weight: 620 }
-.balance { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; margin-top: 22px; font-size: .9375rem; font-weight: 500 }
+.pass em { display: block; margin-top: .55rem; font-style: normal; font-size: 1.0625rem; font-weight: 550; font-stretch: 100%; line-height: 1.3; letter-spacing: -.012em; color: var(--soft) }
+
+/* Progress, in whichever style the shop picked. Rows start at the card's edge and spread across it. */
+.stamps { --between: 14px; display: grid; grid-template-columns: repeat(var(--columns), var(--size)); gap: var(--between) min(calc((100% - var(--columns) * var(--size)) / (var(--columns) - 1)), calc(var(--size) * 1.25)) }
+.coin { display: grid; place-items: center; aspect-ratio: 1; min-width: 0; color: color-mix(in srgb, var(--stamp) 30%, #0000) }
+.coin svg { width: 100%; height: 100% }
+.coin.goal { color: color-mix(in srgb, var(--stamp) 60%, #0000) }
+.coin.on { color: var(--stamp) }
+.dots .coin { border-radius: 50%; background: color-mix(in srgb, var(--stamp) 18%, #0000); color: #0000 }
+.dots.square .coin { border-radius: 30% }
+.dots .coin svg { width: 54%; height: 54% }
+.dots .coin.goal { color: var(--stamp) }
+.dots .coin.on { background: var(--stamp); color: var(--brand) }
+.stamps.number { display: block }
+.number p { margin: 0; font-size: 1.3125rem; font-weight: 550; letter-spacing: -.02em; color: var(--soft); line-height: 1 }
+.number b { font-size: 4.625rem; font-weight: 610; letter-spacing: -.05em; line-height: .8; color: var(--on-brand); font-variant-numeric: tabular-nums }
+.number > div { display: flex; gap: min(6px, calc(60px / var(--steps, 10))); margin-top: 20px }
+.step { flex: 1; height: 9px; border-radius: 9px; background: color-mix(in srgb, var(--stamp) 26%, #0000) }
+.step.on { background: var(--stamp) }
+.ready { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 24px; padding: 14px; border-radius: 99px; background: var(--stamp); color: var(--brand); font-weight: 620 }
+.balance { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; margin-top: 24px; font-size: .9375rem; font-weight: 500 }
 
 .prizes { list-style: none; display: grid; gap: 14px }
 .prizes li { display: grid; grid-template-columns: 50px 1fr auto; align-items: center; gap: 4px 14px; font-weight: 500 }
 .prizes .got { font-weight: 620 }
-.ring { --fill: var(--share); position: relative; display: grid; place-items: center; width: 50px; height: 50px }
-.ring::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(var(--on-brand) var(--fill), color-mix(in srgb, var(--on-brand) 22%, #0000) 0); mask: radial-gradient(closest-side, #0000 calc(100% - 3.5px), #000 calc(100% - 3px)) }
-.ring .coin { width: 38px }
+.ring { --fill: var(--share); position: relative; display: grid; place-items: center; width: 50px; height: 50px; border-radius: 50% }
+.ring::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(var(--stamp) var(--fill), color-mix(in srgb, var(--on-brand) 22%, #0000) 0); mask: radial-gradient(closest-side, #0000 calc(100% - 3.5px), #000 calc(100% - 3px)) }
+.ring svg { width: 23px; height: 23px }
+.got .ring { background: var(--stamp); color: var(--brand) }
 
-/* The same card as Apple Wallet shows it: one flat color, with the painted surface in the band across it. */
-.wallet { container-type: inline-size; position: relative; overflow: hidden; border-radius: 20px; background: var(--body); color: var(--on-brand); font-family: -apple-system, BlinkMacSystemFont, "Mona Sans", sans-serif;
-  box-shadow: inset 0 0 0 .5px #ffffff2e, 0 1px 2px #0000001f, 0 30px 50px -24px #00000052 }
-.wallet-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 2.6cqw; height: 18.5cqw; padding: 0 4cqw }
-.wallet-top .coin { width: 9.6cqw; margin: 0 }
-.wallet-top img { width: 9.6cqw; height: 9.6cqw; object-fit: contain }
-.wallet-top b { font-size: 4.7cqw; font-weight: 600; letter-spacing: -.02em; line-height: 1.15; max-height: 2.3em; overflow: hidden }
-.wallet-top > span { text-align: right; font-size: 5.6cqw; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums }
-.wallet small { display: block; color: inherit; opacity: 1; font-size: 2.9cqw; font-weight: 600; letter-spacing: .01em; text-transform: uppercase; line-height: 1.35 }
-.band { display: grid; align-items: center; height: 38.4cqw }
-.band .stamps { display: grid; grid-template-columns: repeat(var(--row), var(--cell)); gap: 0; justify-content: center }
-.band .stamps .coin { width: 84%; margin-block: calc(var(--cell) * .08) }
-.bar-line { position: relative; height: 3.1cqw; margin: 0 6cqw }
-.bar-line::before, .bar-line i { content: ""; position: absolute; inset: 0; border-radius: 99px; background: color-mix(in srgb, var(--on-brand) 24%, #0000) }
-.bar-line i { right: auto; width: calc(var(--full) * 100%); background: var(--on-brand) }
-.bar-line .coin { position: absolute; width: 15.4cqw; top: 50%; left: calc(var(--at) * (100% - 7.7cqw)); translate: -50% -50% }
+/* The same card as Apple Wallet shows it, on the one flat color Wallet allows. */
+.wallet { container-type: inline-size; position: relative; overflow: hidden; border-radius: 20px; background: var(--brand); color: var(--on-brand); font-family: -apple-system, BlinkMacSystemFont, "Mona Sans", sans-serif }
+.wallet-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2.6cqw; height: 19cqw; padding: 0 4cqw }
+.wallet-top > div { display: flex; align-items: center; gap: 2.6cqw; min-width: 0 }
+.wallet-top img { width: 11cqw; height: 11cqw; object-fit: contain }
+.wallet-top .wide { width: auto; height: auto; max-width: 48cqw; max-height: 13.3cqw }
+.wallet-top .named-beside { font-size: 4.7cqw; font-weight: 600; letter-spacing: -.02em; line-height: 1.15; max-height: 2.3em; overflow: hidden }
+.wallet-top p { margin: 0; color: inherit; text-align: right; font-size: 5.6cqw; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums }
+.wallet small { display: block; color: var(--soft); font-size: 2.9cqw; font-weight: 600; letter-spacing: .01em; text-transform: uppercase; line-height: 1.35 }
+.band { display: grid; align-content: center; height: 38.4cqw; padding: 0 4cqw }
+.band .stamps { gap: var(--between) min(calc((92cqw - var(--columns) * var(--size)) / (var(--columns) - 1)), calc(var(--size) * 1.25)) }
+.band .number { margin-top: 0; font-family: "Mona Sans", sans-serif }
+.band .number p { font-size: 5.87cqw }
+.band .number b { font-size: 20.3cqw }
+.band .number > div { margin-top: 5.3cqw; gap: min(1.6cqw, calc(16cqw / var(--steps, 10))) }
+.band .step { height: 2.4cqw }
+.line { position: relative; height: 3.2cqw }
+.line.icons { top: 6.4cqw }
+.line::before, .line > i { content: ""; position: absolute; inset: 0; border-radius: 99px; background: color-mix(in srgb, var(--stamp) 26%, #0000) }
+.line > i { right: auto; width: calc(var(--full) * 100%); background: var(--stamp) }
+.line .coin { position: absolute; width: 12.3cqw; left: calc(var(--at) - 4cqw); top: 50%; translate: 0 -50% }
+.line.icons .coin { translate: 0 calc(-50% - 10.1cqw) }
+.line.dots .coin { background: color-mix(in srgb, var(--stamp) 18%, var(--brand)); box-shadow: 0 0 0 1.35cqw var(--brand) }
+.line.dots .coin.on { background: var(--stamp) }
 .wallet-line { padding: 3.6cqw 4cqw 0; min-height: 18cqw }
 .wallet-line span { display: block; font-size: 5.8cqw; letter-spacing: -.02em; line-height: 1.25 }
-.wallet-code { width: 38cqw; margin: 7cqw auto; padding: 0; overflow: hidden; border-radius: 3cqw; background: #fff }
+.wallet-code { width: 38cqw; margin: 6cqw auto 6cqw; overflow: hidden; border-radius: 3cqw; background: #fff }
 .wallet-code img { display: block; width: 100%; height: auto; image-rendering: pixelated }
 
-/* The switch between the two, and the turn under a pointer. */
+/* The switch between the two. */
 .switch { display: flex; width: fit-content; margin: 0 auto 22px; padding: 4px; border-radius: 99px; background: #1d1d1f14 }
 .switch button { min-height: 44px; padding: 6px 18px; border: 0; border-radius: 99px; background: none; font-size: .9375rem; font-weight: 600; white-space: nowrap }
-.switch [aria-pressed=true] { background: #fff; box-shadow: 0 1px 2px #0002, 0 6px 14px -8px #0006 }
-.stage { perspective: 1100px }
+.switch [aria-pressed=true] { background: #fff }
 .stage > .wallet { width: min(100%, 350px); margin-inline: auto }
-.stage > * { transform: rotateX(var(--turn-x, 0deg)) rotateY(var(--turn-y, 0deg)); transition: transform .25s ease-out }
 
 /* Choosing a look. Every tile is drawn in the shop's own colors. */
-.studio { display: grid; gap: 26px }
-.studio > fieldset, .studio details > fieldset { display: grid; gap: 0; margin: 0; padding: 0; border: 0; min-width: 0 }
+.studio { display: grid; gap: 28px }
+.studio fieldset { margin: 0; padding: 0; border: 0; min-width: 0 }
 .studio legend { padding: 0; margin-bottom: 11px; font-size: 1rem; font-weight: 600; letter-spacing: -.01em }
-.studio details { display: grid }
 .studio details > * + * { margin-top: 26px }
 .studio summary { font-weight: 600; min-height: 44px; align-content: center; cursor: pointer }
-.tiles { display: grid; grid-template-columns: repeat(var(--across, 6), minmax(0, 1fr)); gap: 12px 10px }
-.tiles :is(label, button) { position: relative; display: grid; gap: 7px; justify-items: center; align-content: start; min-height: 0; padding: 0; border: 0; background: none; font-size: .875rem; font-weight: 550; line-height: 1.25; text-align: center; cursor: pointer }
 .studio input[type=radio] { position: absolute; opacity: 0; width: 1px; height: 1px; min-height: 0; padding: 0 }
-.tile { display: grid; place-items: center; width: 100%; height: 74px; border-radius: 16px; overflow: hidden; background: var(--brand); box-shadow: 0 1px 2px #0002, 0 10px 16px -12px #0007 }
-.tile .coin { width: 38px }
+.tiles { display: grid; grid-template-columns: repeat(var(--across, 6), minmax(0, 1fr)); gap: 14px 10px }
+.tiles.few { --across: 3 }
+.tiles :is(label, button) { position: relative; display: grid; gap: 7px; justify-items: center; align-content: start; min-height: 0; padding: 0; border: 0; background: none; font-size: .875rem; font-weight: 550; line-height: 1.25; text-align: center; cursor: pointer }
+.tile { display: grid; place-items: center; width: 100%; height: 58px; border-radius: 15px; background: linear-gradient(170deg, var(--brand), var(--end)); color: var(--on-brand); box-shadow: inset 0 0 0 1px #0000000f }
+.few .tile { height: 88px }
+.tiles.faces { --across: 4 }
+.faces .tile { height: 66px; container-type: inline-size; overflow: hidden }
+.faces .lettered { text-align: center }
 .tiles :is(label:has(:checked), [aria-pressed=true]) .tile { outline: 2.5px solid var(--ink); outline-offset: 2.5px }
 .tiles label:has(:focus-visible) .tile { outline: 3px solid var(--focus, #1557d6); outline-offset: 3px }
-.tiles :is(label, button):hover .tile { filter: brightness(1.06) }
-.shuffle { justify-self: start; min-height: 44px; padding: 0 18px; margin-top: 14px; border: 0; border-radius: 99px; background: #1d1d1f12; font-weight: 600; font-size: .9375rem }
-.shuffle:hover { background: #1d1d1f20 }
-.inks { display: flex; flex-wrap: wrap; gap: 10px 14px }
+.one { color: var(--stamp) }
+.one svg { display: block; width: 26px; height: 26px }
+.mini { --columns: 3; --size: 27px }
+.mini.stamps { gap: 9px }
+.mini.dots { --size: 30px }
+.mini.number { display: flex; align-items: center; gap: 10px }
+.mini.number b { font-size: 2.625rem; line-height: 1 }
+.mini.number span { display: flex; gap: 4px }
+.mini.number i { width: 15px; height: 6px; border-radius: 6px; background: color-mix(in srgb, var(--stamp) 26%, #0000) }
+.mini.number i.on { background: var(--stamp) }
+.either { display: flex; width: fit-content; padding: 4px; border-radius: 99px; background: #1d1d1f12 }
+.either label { position: relative; display: grid; place-items: center; min-height: 44px; padding: 0 20px; border-radius: 99px; font-size: .9375rem; font-weight: 600; cursor: pointer }
+.either label:has(:checked) { background: #fff }
+.either label:has(:focus-visible) { outline: 3px solid var(--focus, #1557d6) }
+.aside { margin-top: 12px; font-size: .9375rem; line-height: 1.4; color: #515154 }
+.aside:empty { display: none }
+.inks { display: flex; flex-wrap: wrap; gap: 10px 14px; margin-top: 16px }
 .inks .field { flex: 1 1 96px; min-width: 0 }
 .studio input[type=color] { width: 100%; height: 50px; min-height: 0; padding: 0; border: 0; border-radius: 14px; background: none; appearance: none; box-shadow: none; cursor: pointer }
 .studio input[type=color]::-webkit-color-swatch-wrapper { padding: 0 }
 .studio input[type=color]::-webkit-color-swatch { border: 0; border-radius: 14px; box-shadow: inset 0 0 0 1px #0000002e }
 .studio input[type=color]::-moz-color-swatch { border: 0; border-radius: 14px; box-shadow: inset 0 0 0 1px #0000002e }
 .shapes { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 8px }
-.shapes label { display: grid; place-items: center; aspect-ratio: 1; min-height: 44px; border-radius: 14px; background: #fff; box-shadow: inset 0 0 0 1px #0000000f, 0 1px 2px #0000000d; cursor: pointer; font-size: 1.375rem }
+.shapes label { position: relative; display: grid; place-items: center; aspect-ratio: 1; min-height: 44px; border-radius: 14px; background: #fff; box-shadow: inset 0 0 0 1px #00000014; cursor: pointer; font-size: 1.375rem }
 .shapes label:hover { background: #f5f5f7 }
 .shapes label:has(:checked) { background: #1d1d1f; color: #fff }
 .shapes label:has(:focus-visible) { outline: 3px solid var(--focus, #1557d6); outline-offset: 2px }
-@media (max-width: 620px) {
-  .tiles { --across: 4 }
-  .tiles.few { --across: 3 }
-}
-@media (forced-colors: active) {
-  .scene-on > canvas { display: none }
-}
+@media (max-width: 620px) { .tiles { --across: 4 } .tiles.faces { --across: 2 } }
+@media (forced-colors: active) { .pass, .wallet, .tile { forced-color-adjust: none } }

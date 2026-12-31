@@ -5,7 +5,7 @@ from . import shops
 from .auth import clean_email
 from .db import Refused, one, rows
 
-CARD = ("name", "reward", "goal", "scene", "seed", "color", "color2", "color3", "glass", "accent", "shape", "mark")
+CARD = ("name", "reward", "goal", "style", "lettering", "fill", "color", "color2", "accent", "shape", "mark")
 
 
 def reach(text: str) -> str:

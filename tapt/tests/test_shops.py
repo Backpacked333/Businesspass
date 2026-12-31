@@ -4,7 +4,7 @@ import io
 
 from PIL import Image
 
-from service import marks, reports, shops, sign
+from service import look, marks, reports, shops
 from tests.base import CODE, Case
 
 
@@ -94,7 +94,7 @@ class Shops(Case):
         image = self.client().get(f"/api/shops/juniper/logo?v={tag}")
         self.assertIn("immutable", image.headers["cache-control"])
         with Image.open(io.BytesIO(image.content)) as logo:
-            self.assertEqual((logo.format, logo.size), ("PNG", (512, 171)))
+            self.assertEqual((logo.format, logo.size), ("PNG", (640, 213)))
         for bad in (b"<svg xmlns='http://www.w3.org/2000/svg'/>", b"GIF89a", picture()[:200]):
             self.assertEqual(web.upload(url, bad, 422)["code"], "bad_logo")
         self.assertEqual(web.upload(url, b"x" * (shops.LOGO_BYTES + 1), 413)["code"], "too_big")
@@ -111,9 +111,18 @@ class Shops(Case):
 
     def test_text_is_readable_on_any_color(self):
         for color in ("#000000", "#ffffff", "#767676", "#777777", "#ff0000", "#def893", "#153821"):
-            light, ink = sign._luminance(color), sign._luminance(sign.text_on(color))
-            ratio = (max(light, ink) + .05) / (min(light, ink) + .05)
-            self.assertGreaterEqual(ratio, 4.5, color)
+            for other in ("#ffffff", "#000000", "#1c4fd8"):
+                shade = look.shades({"color": color, "fill": "gradient", "color2": other, "accent": other})
+                for back in (shade.ground, look.mix(shade.ground, shade.end, .5), shade.end):
+                    for name, needs in (("ink", 4.5), ("soft", 4.5), ("name", 4.5), ("stamp", 3)):
+                        self.assertGreaterEqual(look.contrast(getattr(shade, name), back), needs, (color, other, name))
+
+    def test_a_wide_logo_stands_in_for_the_name(self):
+        web = self.owner(self.shop())
+        for size, wide in (((400, 120), True), ((300, 300), False)):
+            web.upload("/api/manage/juniper/logo", picture(size=size))
+            self.assertEqual(self.client().get("/api/shops/juniper")["shop"]["logo_wide"], wide)
+            self.assertTrue(web.get("/api/manage/juniper/sign.pdf").content.startswith(b"%PDF"))
 
     def test_totals_ignore_undone_actions(self):
         shop = self.shop(goal=2, timezone="Asia/Tokyo")

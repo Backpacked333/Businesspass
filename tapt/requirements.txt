@@ -2,7 +2,6 @@ cryptography==50.0.0
 fastapi==0.170.4
 h2==4.4.1
 httpx==0.29.0
-numpy==2.5.3
 pillow==13.0.0
 psycopg[binary,pool]==3.3.11
 pydantic==2.14.4

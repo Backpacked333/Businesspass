@@ -123,7 +123,7 @@ def recent(db, shop_id: int, limit: int = 20, member_id: int | None = None) -> l
 def all_shops(db, account: dict) -> list:
     """Every shop for an operator, or only the shops granted to an owner."""
     return rows(db, f"""
-        SELECT s.slug, s.name, s.status, s.kind, s.scene, s.seed, s.color, s.color2, s.color3, s.glass, s.accent, s.shape, s.mark, s.logo_tag, s.created_at,
+        SELECT s.slug, s.name, s.status, s.kind, s.style, s.fill, s.color, s.color2, s.accent, s.shape, s.mark, s.logo_tag, s.created_at,
                coalesce(m.members, 0) AS members, coalesce(m.visitors, 0) AS visitors,
                coalesce(m.repeaters, 0) AS repeaters, coalesce(v.week, 0) AS visits_7,
                coalesce(v.month, 0) AS visits_30, coalesce(v.redeemed, 0) AS redeemed_30, l.last_visit, t.trend,

@@ -1,5 +1,5 @@
 // The home page: a phone with passes to stamp, a week to look through, and a card to design and send in.
-import {surface} from './glass.js'
+import {mix} from './color.js'
 import {LOOKS, readLook, studio} from './look.js'
 import {$, api, faces, field, form, h, mark, paint, standing, walletView} from './ui.js'
 
@@ -9,15 +9,43 @@ const wait = time => new Promise(done => setTimeout(done, still ? 0 : time))
 // --- the phone ------------------------------------------------------------------
 
 const looks = Object.fromEntries(LOOKS)
-const shop = (name, reward, goal, shape, look, stamps) => ({its: {name, reward, goal, mark: shape, kind: 'punch', logo_tag: '', shape: 'round', ...looks[look]}, card: {stamps, rewards: 0}})
+const shop = (name, file, reward, goal, mark, style, look, stamps) => ({its: {name, logo: `/static/home/logos/${file}.svg`, logo_tag: file, logo_wide: true, reward, goal, mark, style, kind: 'punch', lettering: 'modern', shape: 'round', ...looks[look]}, card: {stamps, rewards: 0}})
+// Made-up shops, each with a logo of its own, as real ones have.
 const SHOPS = [
-  shop('Side Street Barber', 'Free haircut', 10, 'scissors', 'Midnight', 5),
-  shop('Rise Bakery', 'Any loaf', 8, 'bread', 'Peach', 3),
-  shop('Corner Gym', 'Guest pass', 6, 'barbell', 'Violet', 2),
-  shop('Bloom Florist', 'Free bouquet', 6, 'flower', 'Meadow', 4),
-  shop('Tide Surf', 'Free rental', 8, 'drop', 'Lagoon', 6),
+  shop('Low Tide', 'low-tide', 'Free rental', 6, 'sun', 'icons', 'Tide', 2),
+  shop('Golden Hour', 'golden-hour', 'Any loaf', 8, 'bread', 'icons', 'Cream', 4),
+  shop('Halloran’s', 'hallorans', 'Free haircut', 10, 'scissors', 'dots', 'Oxblood', 7),
+  shop('Ironside', 'ironside', 'Guest pass', 12, 'barbell', 'number', 'Volt', 9),
+  shop('Wildfern', 'wildfern', 'Free bouquet', 6, 'flower', 'dots', 'Fern', 4),
 ]
 const screen = $('.screen'), hint = $('.hint')
+const top = [$('header'), $('.hero')], floor = $('.floor'), air = h('div', {className: 'air', 'aria-hidden': 'true'})
+document.body.append(air)
+
+/** Little stamps that fly out from a point on the screen. */
+function scatter(from, marks, colors, count = 9, reach = 90) {
+  if (still || !from) return
+  const box = from.getBoundingClientRect(), left = box.left + box.width / 2, topmost = box.top + box.height / 2
+  for (let n = 0; n < count; n++) {
+    const bit = h('i', {className: 'bit'}, mark(marks[n % marks.length]))
+    const angle = Math.PI * (2 * n / count - .5) + (Math.random() - .5) * .5, far = reach * (.6 + Math.random() * .6), spin = (Math.random() - .5) * 300
+    Object.assign(bit.style, {left: `${left}px`, top: `${topmost}px`, color: colors[n % colors.length]})
+    air.append(bit)
+    const at = (x, y, size, by) => `translate(${x}px, ${y}px) rotate(${by}deg) scale(${size})`
+    bit.animate([{transform: at(0, 0, .3, 0)}, {transform: at(Math.cos(angle) * far, Math.sin(angle) * far, 1, spin * .7), opacity: 1, offset: .45, easing: 'ease-in'},
+      {transform: at(Math.cos(angle) * far * 1.15, Math.sin(angle) * far + reach, .7, spin), opacity: 0}], {duration: 850 + Math.random() * 250, delay: 260, fill: 'backwards', easing: 'cubic-bezier(.1, .8, .3, 1)'}).onfinish = () => bit.remove()
+  }
+}
+const PARTY = ['#d5401b', '#f2a51f', '#12355b', '#f7b9c6', '#1f4030', '#4a45f0']
+
+/** Press a stamp onto the page itself. */
+function press(x, y, size, by, className = '') {
+  const node = h('i', {className}, mark(order[0].its.mark))
+  Object.assign(node.style, {left: x, top: y, rotate: `${by}deg`})
+  node.style.setProperty('--size', `${size}px`)
+  floor.append(node)
+  return node
+}
 const seats = SHOPS.map(({its, card}) => {
   const button = h('button', {type: 'button', onclick: () => {
     touched = true
@@ -40,12 +68,20 @@ function bring(seat) {
     other.node.classList.toggle('front', !at)
     other.button.setAttribute('aria-label', at ? `Show the ${other.its.name} card` : `Stamp the ${other.its.name} card`)
   })
+  for (const part of top) paint(part, seat.its)
+  $('meta[name=theme-color]').content = seat.its.color
+  floor.querySelectorAll('i').forEach((node, n) => {
+    const next = node.cloneNode()
+    next.append(mark(seat.its.mark))
+    next.style.setProperty('--wait', `${n * 45}ms`)
+    node.replaceWith(next)
+  })
   say()
 }
 
 function say() {
   const [{its, card}] = order
-  hint.textContent = card.rewards ? 'That one’s on the house! Tap to start again' : touched ? standing(its, card)[1] : 'Tap the pass to stamp it'
+  hint.textContent = card.rewards ? 'That one’s on the house! Tap to start again' : touched ? standing(its, card)[1] : 'Go on, stamp it'
 }
 
 function stamp() {
@@ -56,13 +92,16 @@ function stamp() {
   draw(seat, before)
   if (!before.rewards) {
     tell(seat)
+    const fresh = seat.face.querySelectorAll('.fresh')
+    if (seat.card.rewards) scatter(fresh[fresh.length - 1], [seat.its.mark, 'gift', 'star', 'heart'], PARTY, 26, 210)
+    else scatter(fresh[0], [seat.its.mark], [seat.its.accent])
     if (touched) navigator.vibrate?.(8)
   }
   say()
 }
 
 /** What the phone shows when a pass changes. */
-const alert = (its, card, when = 'now') => paint(h('div', {className: 'alert'}, surface(h('i', {className: 'app'}, mark(its.mark)), its), h('b', {}, its.name), h('small', {}, when), h('span', {}, standing(its, card)[1])), its)
+const alert = (its, card, when = 'now') => paint(h('div', {className: 'alert'}, h('i', {className: 'app'}, mark(its.mark)), h('b', {}, its.name), h('small', {}, when), h('span', {}, standing(its, card)[1])), its)
 
 function tell(seat) {
   banner?.remove()
@@ -77,16 +116,48 @@ function tell(seat) {
 
 seats.forEach(seat => draw(seat))
 screen.append(...seats.map(seat => seat.node))
+for (const [x, y, size, by] of innerWidth > 1000 ? [[4, 7, 74, -12], [26, 3, 58, 16], [49, 13, 92, -18], [55, 46, 60, 22], [50, 84, 116, 10], [23, 92, 84, -10], [3, 84, 62, 20], [93, 12, 88, 16], [96, 52, 60, -14], [91, 90, 100, 12]]
+  : [[3, 50, 56, -14], [95, 58, 64, 14], [4, 74, 70, 12], [97, 82, 52, -16], [6, 96, 58, 10], [90, 97, 66, -8]]) press(`${x}%`, `${y}%`, size, by)
 bring(seats[0])
-// One stamp by itself, so it's clear the pass is there to be tapped.
-wait(1500).then(() => touched || stamp())
+// Anywhere around the phone can be stamped too.
+$('.hero').addEventListener('click', event => {
+  if (event.target.closest('a, .phone')) return
+  const box = floor.getBoundingClientRect(), mine = floor.querySelectorAll('.mine')
+  if (mine.length > 11) mine[0].remove()
+  press(`${event.clientX - box.left}px`, `${event.clientY - box.top}px`, 62 + Math.random() * 40, Math.random() * 50 - 25, 'mine')
+})
+// It plays by itself for a few seconds, so it's clear the passes are there to be tapped.
+wait(1100).then(() => {
+  if (touched) return
+  stamp()
+  if (!still) wait(1900).then(() => touched || bring(seats[1])).then(() => wait(900)).then(() => touched || stamp())
+})
+
+/** Run something the first time a part of the page comes into view. */
+const seen = (node, run, share = .45) => new IntersectionObserver(([entry], watch) => {
+  if (!entry.isIntersecting) return
+  watch.disconnect()
+  run()
+}, {threshold: share}).observe(node)
 
 // --- three steps ----------------------------------------------------------------
 
-const sample = SHOPS[1]
-$('[data-scene=saved]').append(walletView(sample.its, {stamps: 5}))
-const wall = h('div', {className: 'lock'}, h('time', {}, '9:41'), alert(sample.its, {rewards: 1}))
-$('[data-scene=told]').append(surface(wall, {...looks.Peach, seed: 9, shape: 'round'}))
+const sample = SHOPS.find(its => its.its.mark === 'bread')
+const sign = $('.scene > img'), stamped = $('[data-scene=stamped]'), told = $('[data-scene=told]')
+sign.classList.add('waiting')
+seen(sign.parentNode, () => sign.classList.remove('waiting'))
+stamped.append(walletView(sample.its, {stamps: 5}))
+seen(stamped, () => {
+  stamped.replaceChildren(walletView(sample.its, {stamps: 6}, {stamps: 5}))
+  scatter(stamped.querySelector('.fresh'), ['bread'], [sample.its.accent])
+})
+const note = alert(sample.its, {rewards: 1})
+note.classList.add('gone')
+told.append(h('div', {className: 'lock'}, h('time', {}, '9:41'), note))
+seen(told, () => {
+  note.classList.remove('gone')
+  scatter(note, ['bread', 'gift', 'heart'], PARTY, 16, 170)
+})
 
 // --- the week -------------------------------------------------------------------
 
@@ -116,15 +187,11 @@ for (const hour of [0, 5, 10]) {
   week.append(label)
 }
 week.addEventListener('pointerleave', () => read(2, 1))
-new IntersectionObserver(([entry], watch) => {
-  if (!entry.isIntersecting) return
-  week.classList.add('grown')
-  watch.disconnect()
-}, {threshold: .3}).observe(week)
+seen(week, () => week.classList.add('grown'), .3)
 
 // --- make yours ----------------------------------------------------------------
 
-const start = {name: '', reward: '', goal: 8, mark: 'pizza', kind: 'punch', logo_tag: '', shape: 'round', ...looks.Ember}
+const start = {name: '', reward: '', goal: 8, mark: 'pizza', kind: 'punch', logo_tag: '', style: 'icons', lettering: 'retro', shape: 'round', ...looks.Brick}
 const proof = faces($('.proof'))
 const node = form([
   h('div', {className: 'row'}, field('Shop name', 'name', {required: true, maxlength: '60', placeholder: 'Your shop', autocomplete: 'organization'}),
@@ -141,10 +208,24 @@ const node = form([
   title.focus()
 })
 const show = () => {
-  const {name, reward, goal} = node.elements, visits = Number(goal.value)
-  proof({...start, ...readLook(node), goal: visits, name: name.value.trim() || 'Your shop', reward: reward.value.trim() || 'Free slice'}, {stamps: Math.ceil(visits / 2), rewards: 0})
+  const {name, reward, goal} = node.elements, visits = Number(goal.value), look = readLook(node)
+  $('.make').style.backgroundColor = mix(look.color, '#ffffff', .8)
+  proof({...start, ...look, goal: visits, name: name.value.trim() || 'Your shop', reward: reward.value.trim() || 'Free slice'}, {stamps: Math.ceil(visits / 2), rewards: 0})
 }
 node.elements.goal.value = String(start.goal)
 node.addEventListener('input', show)
 $('.bench').replaceChildren(node)
 show()
+
+// --- the end ---------------------------------------------------------------------
+
+const full = $('.full')
+full.append(...['bread', 'scissors', 'sun', 'barbell', 'flower', 'coffee', 'pizza', 'gift'].map((name, n) => {
+  const spot = h('i', {}, mark(name))
+  spot.style.setProperty('--n', n)
+  return spot
+}))
+seen(full, () => {
+  full.classList.add('done')
+  wait(8 * 130).then(() => scatter(full.lastChild, ['gift', 'star', 'heart', 'bread', 'sun', 'flower'], PARTY, 30, 230))
+}, 1)

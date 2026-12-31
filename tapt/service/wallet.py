@@ -16,7 +16,7 @@ from cryptography.hazmat.primitives.serialization import pkcs7
 
 from . import art, config, issuers, ledger
 from .db import Refused, one, rows
-from .sign import body, contrast, text_on
+from .look import shades
 
 SAVE = "https://pay.google.com/gp/v/save/"
 APPLE_TYPE = "application/vnd.apple.pkpass"
@@ -154,9 +154,7 @@ def _json(data) -> bytes:
 def apple_fields(entry: dict, site: str) -> dict:
     """pass.json"""
     shop, issuer, card = entry["shop"], entry["issuer"], entry["card"]
-    ink = text_on(shop["color"])
-    ground = body(shop)
-    label = shop["accent"] if shop["glass"] == "color" and contrast(shop["accent"], ground) >= 4.5 else ink
+    colors = shades(shop)
     heading, line = status(entry)
     said = {"key": "status", "label": heading.upper(), "value": line}
     if not entry["quiet"]:
@@ -178,8 +176,10 @@ def apple_fields(entry: dict, site: str) -> dict:
     result = {
         "formatVersion": 1, "passTypeIdentifier": issuer["identifier"], "teamIdentifier": issuer["team"],
         "serialNumber": entry["serial"], "authenticationToken": entry["token"], "webServiceURL": f"{site}/wallet/apple",
-        "organizationName": shop["name"], "description": f"{shop['name']} loyalty card", "logoText": shop["name"],
-        "backgroundColor": _rgb(ground), "foregroundColor": _rgb(ink), "labelColor": _rgb(label),
+        "organizationName": shop["name"], "description": f"{shop['name']} loyalty card",
+        # A wide logo or the shop's lettering already says the name.
+        **({"logoText": shop["name"]} if shop["logo_tag"] and not shop["logo_wide"] else {}),
+        "backgroundColor": _rgb(colors.ground), "foregroundColor": _rgb(colors.ink), "labelColor": _rgb(colors.soft),
         "sharingProhibited": True,
         "storeCard": {"headerFields": [{"key": "balance", "label": name.upper(), "value": balance}],
                       "secondaryFields": [said], "backFields": back}}
@@ -201,9 +201,9 @@ def apple_pass(entry: dict, site: str) -> bytes:
     filled = art.progress(shop, entry["prizes"], entry["card"]) if entry["card"] else (0, 0)
     files = {"pass.json": _json(apple_fields(entry, site))}
     for scale, suffix in ((1, ""), (2, "@2x"), (3, "@3x")):
-        files[f"icon{suffix}.png"] = art.square(look, logo, 29 * scale, .1)
+        files[f"icon{suffix}.png"] = art.square(look, None if shop["logo_wide"] else logo, 29 * scale, .1)
         files[f"strip{suffix}.png"] = art.strip(look, *filled, art.STRIP, scale / 3)
-        files[f"logo{suffix}.png"] = art.wordmark(logo, scale) if logo else art.badge(look, scale)
+        files[f"logo{suffix}.png"] = art.wordmark(logo, scale) if logo else art.title(look, scale)
     signer = issuers.apple(entry["issuer"])
     # Apple prescribes SHA-1 for this list of files. The signature over it uses SHA-256.
     manifest = _json({name: hashlib.sha1(data).hexdigest() for name, data in files.items()})
@@ -240,7 +240,7 @@ def google_class(entry: dict, site: str) -> dict:
         "id": class_id(entry), "reviewStatus": "UNDER_REVIEW", "issuerName": shop["name"], "programName": f"{shop['name']} rewards",
         "programLogo": {"sourceUri": {"uri": f"{site}/wallet/logo/{shop['slug']}/{tag}.png"},
                         "contentDescription": _text(f"{shop['name']} logo")},
-        "hexBackgroundColor": body(shop), "countryCode": "US", "homepageUri": {"uri": f"{site}/s/{shop['slug']}", "description": shop["name"]},
+        "hexBackgroundColor": shop["color"], "countryCode": "US", "homepageUri": {"uri": f"{site}/s/{shop['slug']}", "description": shop["name"]},
         "multipleDevicesAndHoldersAllowedStatus": "ONE_USER_ALL_DEVICES",
         "textModulesData": [{"id": "how", "header": "How it works", "body": _how(entry)},
                             {"id": "contact", "header": "Contact", "body": "\n".join(filter(None, (

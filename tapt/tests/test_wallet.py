@@ -218,7 +218,9 @@ class ApplePass(WalletCase):
         self.assertNotIn(self.held, data["serialNumber"].upper())
         for name, size in (("icon@3x.png", (87, 87)), ("strip.png", (375, 144)), ("strip@2x.png", (750, 288)), ("strip@3x.png", (1125, 432))):
             self.assertEqual(Image.open(io.BytesIO(phone.files[name])).size, size)
-        self.assertEqual(Image.open(io.BytesIO(phone.files["logo.png"])).size, (44, 44))  # The stamp stands in until there's a logo.
+        lettered = Image.open(io.BytesIO(phone.files["logo.png"]))  # The name in the shop's lettering stands in until there's a logo.
+        self.assertTrue(60 < lettered.width <= 160 and lettered.height == 50, lettered.size)
+        self.assertNotIn("logoText", data)
         with db.tx() as conn:
             shops.set_logo(conn, 1, (ROOT / "tools" / "juniper.png").read_bytes())
         phone.fetch()
@@ -275,10 +277,11 @@ class ApplePass(WalletCase):
         for bad in ("9-0", "-1-0", "0-1"):
             web.get(f"/wallet/art/juniper/{tag}/{bad}.png", 404)
         self.assertEqual(Image.open(io.BytesIO(web.get(f"/wallet/logo/juniper/{tag}.png").content)).size, (660, 660))
+        looks = [{"style": style, "fill": "gradient", "color2": "#ffffff", "shape": shape} for style in ("icons", "dots", "number") for shape in ("round", "square")]
         for kind, goals in (("punch", range(2, 21)), ("points", (1, 10))):
             for n in goals:
                 self.assertLess(len(art.pairs({**shop, "kind": kind, "goal": n}, [{"cost": 7 * (i + 1)} for i in range(n)])), 60)
-                sample = {**shop, "kind": kind, "goal": n}
+                sample = {**shop, "kind": kind, "goal": n, **looks[n % 6]}
                 prizes = [{"cost": 5 * (i + 1)} for i in range(n)]
                 for card in ({"stamps": n, "points": 0}, {"stamps": 0, "points": 10**6}):
                     self.assertIn(art.progress(sample, prizes, card), art.pairs(sample, prizes))

@@ -12,9 +12,9 @@ from .auth import clean_email
 from .db import Refused, one
 from .ledger import prizes
 
-BRAND = ("name", "kind", "goal", "reward", "points_per_dollar", "scene", "seed", "color", "color2", "color3", "glass", "accent", "shape", "mark", "menu_url", "review_url",
+BRAND = ("name", "kind", "goal", "reward", "points_per_dollar", "style", "lettering", "fill", "color", "color2", "accent", "shape", "mark", "menu_url", "review_url",
          "instagram_url", "link_label", "link_url")
-PUBLIC = ("slug", "status", "logo_tag") + BRAND
+PUBLIC = ("slug", "status", "logo_tag", "logo_wide") + BRAND
 CONTACT = ("address", "phone", "contact_email", "latitude", "longitude")
 SETTINGS = BRAND + CONTACT + ("timezone", "wait_minutes", "require_receipt")
 ON_PASS = BRAND + CONTACT  # What a saved Wallet pass shows.
@@ -48,7 +48,7 @@ def clean(db, data: dict) -> dict:
     for key in ("name", "reward", "link_label", "address"):
         if key in data and not data[key].isprintable():
             raise Refused(422, "bad_text", "Remove unusual characters and try again.")
-    for key in ("color", "color2", "color3", "accent"):
+    for key in ("color", "color2", "accent"):
         if key in data:
             data[key] = data[key].lower()
             if not re.fullmatch(r"#[0-9a-f]{6}", data[key]):
@@ -165,7 +165,8 @@ def clean_logo(raw: bytes) -> bytes:
                 image = ImageOps.exif_transpose(source).convert("RGBA")
     except Exception:
         raise Refused(422, "bad_logo", "Use a PNG, JPEG or WebP image.") from None
-    image.thumbnail((512, 512))
+    image = image.crop(image.getchannel("A").getbbox() or (0, 0, *image.size))  # Empty edges would make it look small.
+    image.thumbnail((640, 512))
     image.info.clear()  # Otherwise an embedded color profile, of any content, is saved too.
     out = io.BytesIO()
     image.save(out, "PNG", optimize=True)
@@ -175,6 +176,7 @@ def clean_logo(raw: bytes) -> bytes:
 def set_logo(db, shop_id: int, raw: bytes | None) -> str:
     image = clean_logo(raw) if raw else None
     tag = hashlib.sha256(image).hexdigest()[:16] if image else ""
-    db.execute("UPDATE shops SET logo=%s, logo_tag=%s WHERE id=%s", (image, tag, shop_id))
+    size = Image.open(io.BytesIO(image)).size if image else (1, 1)
+    db.execute("UPDATE shops SET logo=%s, logo_tag=%s, logo_wide=%s WHERE id=%s", (image, tag, size[0] > size[1] * 1.6, shop_id))
     outbox.shop_changed(db, shop_id)
     return tag

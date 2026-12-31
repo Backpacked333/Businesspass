@@ -1,6 +1,6 @@
 // The customer's page: join, then show the card.
 import {$, api, ApiError, ask, cardView, celebrate, copy, dialog, failure, field, form, h, icon, link, paint, primary,
-  newKey, qrImage, show, spaced, tick, tilt, tintBar, toast} from './ui.js'
+  newKey, qrImage, show, spaced, tick, tintBar, toast} from './ui.js'
 
 const slug = location.pathname.split('/')[2]
 const url = `/api/shops/${slug}`
@@ -80,7 +80,7 @@ function render(data) {
 }
 
 /** The card with a stub joined to it along a torn edge. */
-const ticket = (card, ...stub) => tilt(h('div', {className: 'ticket'}, card, h('section', {className: 'panel stub'}, stub)))
+const ticket = (card, ...stub) => h('div', {className: 'ticket'}, card, h('section', {className: 'panel stub'}, stub))
 
 function openByCode() {
   dialog('Open your card', form([
@@ -120,7 +120,7 @@ function walletButtons() {
     .filter(([kind]) => wallets[kind] && (!phone || phone === kind))
   return buttons.length > 0 && h('div', {className: 'wallets'}, buttons.map(([kind, text]) => {
     const official = wallets.badges?.includes(kind)
-    return h('a', {href: `${url}/wallet/${kind}`, className: official ? 'official' : 'wallet'}, official ? h('img', {src: `/static/wallet/${kind}.svg`, alt: text}) : text)
+    return h('a', {href: `${url}/wallet/${kind}`, className: official ? 'official' : 'keep'}, official ? h('img', {src: `/static/wallet/${kind}.svg`, alt: text}) : text)
   }))
 }
 

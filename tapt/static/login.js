@@ -7,10 +7,10 @@ const code = field('Authenticator code', 'code', {inputmode: 'numeric', autocomp
 code.hidden = true
 
 const samples = [
-  [{slug: 'forma', mark: 'flower-lotus', name: 'Forma Studio', kind: 'punch', reward: 'Guest pass', goal: 4, color: '#39234e', accent: '#ffd7ad'}, {stamps: 2}],
-  [{slug: 'corner', mark: 'shopping-bag', name: 'Corner Market', kind: 'points', points_per_dollar: 1, color: '#c8452b', accent: '#ffe9d6',
+  [{slug: 'forma', mark: 'flower-lotus', name: 'Forma Studio', lettering: 'soft', logo_tag: '', kind: 'punch', reward: 'Guest pass', goal: 6, style: 'dots', shape: 'round', fill: 'solid', color: '#ffd84d', color2: '#ffd84d', accent: '#1d1d1f'}, {stamps: 4}],
+  [{slug: 'corner', mark: 'shopping-bag', name: 'Corner Market', lettering: 'poster', logo_tag: '', kind: 'points', points_per_dollar: 1, style: 'icons', shape: 'round', fill: 'solid', color: '#c93a22', color2: '#c93a22', accent: '#ffffff',
     prizes: [{name: 'Free coffee', cost: 50}, {name: 'Free lunch', cost: 120}]}, {points: 86}],
-  [{slug: 'juniper', mark: 'coffee', name: 'Juniper Coffee', kind: 'punch', reward: 'Free coffee', goal: 8, color: '#153821', accent: '#def893'}, {stamps: 5}],
+  [{slug: 'juniper', mark: 'coffee', name: 'Juniper Coffee', lettering: 'classic', logo_tag: '', kind: 'punch', reward: 'Free coffee', goal: 8, style: 'icons', shape: 'round', fill: 'solid', color: '#0d5a41', color2: '#0d5a41', accent: '#ffffff'}, {stamps: 5}],
 ]
 const fan = h('div', {className: 'fan', 'aria-hidden': 'true', inert: true}, samples.map(([shop, card]) => cardView(shop, card)))
 

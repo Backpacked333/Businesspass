@@ -109,8 +109,9 @@ class Prize(Body):
     cost: int = Field(ge=1, le=100_000)
 
 
-Scene = Literal["solid", "fade", "aurora", "silk", "halo"]
-Glass = Literal["clear", "frost", "color"]
+Style = Literal["icons", "dots", "number"]
+Fill = Literal["solid", "gradient"]
+Lettering = Literal["modern", "script", "retro", "classic", "poster", "vintage", "soft", "fine"]
 Shape = Literal["round", "square"]
 
 
@@ -121,12 +122,11 @@ class Settings(Body):
     points_per_dollar: int | None = Field(None, ge=1, le=100)
     prizes: list[Prize] | None = Field(None, max_length=10)
     reward: str | None = Field(None, max_length=60)
-    scene: Scene | None = None
-    seed: int | None = Field(None, ge=0, le=99)
+    style: Style | None = None
+    lettering: Lettering | None = None
+    fill: Fill | None = None
     color: str | None = Field(None, max_length=7)
     color2: str | None = Field(None, max_length=7)
-    color3: str | None = Field(None, max_length=7)
-    glass: Glass | None = None
     accent: str | None = Field(None, max_length=7)
     shape: Shape | None = None
     mark: str | None = Field(None, max_length=20)
@@ -157,12 +157,11 @@ class Lead(Body):
     name: str = Field(max_length=60)
     reward: str = Field(max_length=60)
     goal: int = Field(ge=2, le=20)
-    scene: Scene
-    seed: int = Field(ge=0, le=99)
+    style: Style
+    lettering: Lettering
+    fill: Fill
     color: str = Field(max_length=7)
     color2: str = Field(max_length=7)
-    color3: str = Field(max_length=7)
-    glass: Glass
     accent: str = Field(max_length=7)
     shape: Shape
     mark: str = Field(max_length=20)

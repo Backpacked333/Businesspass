@@ -217,6 +217,10 @@ def drop():
     return whole - arc(128, 156, 56, 98, 168, 11)
 
 
+def sun():
+    return unary_union([dot(128, 128, 46), *(turn(line((128, 56), (128, 30), w=19), by) for by in range(0, 360, 45))])
+
+
 def petal(long, wide, by, x=128, y=206):
     return turn(fill(f"M{x} {y - long} C{x + wide} {y - long * .6} {x + wide * .92} {y - long * .18} {x} {y} C{x - wide * .92} {y - long * .18} {x - wide} {y - long * .6} {x} {y - long} Z", 5), by, (x, y))
 
@@ -300,7 +304,7 @@ MARKS = {
     "star": ("Star", star), "heart": ("Heart", heart), "coffee": ("Coffee", coffee), "coffee-bean": ("Coffee bean", bean), "bread": ("Bread", bread),
     "cookie": ("Cookie", cookie), "cake": ("Cake", cake), "ice-cream": ("Ice cream", ice_cream), "pizza": ("Pizza", pizza), "hamburger": ("Burger", burger),
     "bowl-food": ("Bowl", bowl), "beer-stein": ("Beer", beer), "wine": ("Wine", wine), "scissors": ("Scissors", scissors), "hair-dryer": ("Hair dryer", dryer),
-    "drop": ("Drop", drop), "flower-lotus": ("Lotus", lotus), "flower": ("Flower", flower), "leaf": ("Leaf", leaf), "barbell": ("Barbell", barbell),
+    "sun": ("Sun", sun), "drop": ("Drop", drop), "flower-lotus": ("Lotus", lotus), "flower": ("Flower", flower), "leaf": ("Leaf", leaf), "barbell": ("Barbell", barbell),
     "sneaker": ("Sneaker", sneaker), "bicycle": ("Bicycle", bicycle), "car": ("Car", car), "paw-print": ("Paw", paw), "tooth": ("Tooth", tooth),
     "book-open": ("Book", book), "shopping-bag": ("Shopping bag", bag), "crown": ("Crown", crown), "gift": ("Gift", gift),
 }
