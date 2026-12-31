@@ -131,10 +131,10 @@ def add_routes(app, site, client_ip):
 
     @app.get("/wallet/logo/{slug}/{tag}.png")
     def picture_logo(slug: str, tag: str):
-        shop, _, current = pictured(slug)
+        shop, prizes, current = pictured(slug)
         if tag != current:
             return moved(f"/wallet/logo/{slug}/{current}.png")
-        return picture(art.square(shop["name"], shop["color"], bytes(shop["logo"]) if shop["logo"] else None, 660, .2))
+        return picture(art.square(art.look(shop, prizes), bytes(shop["logo"]) if shop["logo"] else None, 660, .2))
 
     @app.get("/wallet/art/{slug}/{tag}/{filled}-{reached}.png")
     def picture_art(slug: str, tag: str, filled: int, reached: int):

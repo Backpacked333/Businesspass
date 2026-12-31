@@ -127,7 +127,7 @@ class Access(Case):
         self.assertEqual(other.post("/api/login", login, 401)["code"], "need_code")
         self.assertEqual(other.post("/api/login", {**login, "code": "000000"}, 401)["code"], "bad_code")
         # The code used above is spent, even though it is still inside its 30 seconds.
-        self.assertEqual(other.post("/api/login", {**login, "code": self.code(self.secret)}, 401)["code"], "bad_code")
+        self.assertEqual(other.post("/api/login", {**login, "code": self.spent}, 401)["code"], "bad_code")
         self.assertEqual(other.post("/api/login", {**login, "password": "wrong"}, 401)["code"], "bad_login")
         web.post("/api/logout")
         web.get("/api/home", 401)

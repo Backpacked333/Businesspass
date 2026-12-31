@@ -1,7 +1,8 @@
 """Cards sent in from the home page."""
 from .base import Case
 
-CARD = {"contact": "ana@example.com", "name": "Ana’s Pizza", "reward": "Free slice", "goal": 8, "color": "#2f5bff", "accent": "#ffd23f", "mark": "pizza"}
+CARD = {"contact": "ana@example.com", "name": "Ana’s Pizza", "reward": "Free slice", "goal": 8, "scene": "fade", "seed": 3,
+        "color": "#2f5bff", "color2": "#6a3df5", "color3": "#0b1d6e", "glass": "color", "accent": "#ffd23f", "shape": "square", "mark": "pizza"}
 
 
 class Leads(Case):
@@ -28,7 +29,7 @@ class Leads(Case):
         for contact in ("call me", "12345", "+1 555 <script>"):
             self.sql("TRUNCATE throttles")
             self.assertEqual(web.post("/api/leads", {**CARD, "contact": contact}, 422)["code"], "bad_contact")
-        for wrong in ({"contact": "ana@"}, {"name": " "}, {"color": "red"}, {"mark": "gift"}, {"mark": "nope"}, {"goal": 1}, {"extra": 1}):
+        for wrong in ({"contact": "ana@"}, {"name": " "}, {"color": "red"}, {"color3": "red"}, {"scene": "disco"}, {"glass": "none"}, {"shape": "oval"}, {"seed": 100}, {"mark": "gift"}, {"mark": "nope"}, {"goal": 1}, {"extra": 1}):
             self.sql("TRUNCATE throttles")
             web.post("/api/leads", {**CARD, **wrong}, 422)
         self.assertEqual(self.sql("SELECT 1 FROM leads"), [])

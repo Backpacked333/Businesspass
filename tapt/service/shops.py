@@ -12,7 +12,7 @@ from .auth import clean_email
 from .db import Refused, one
 from .ledger import prizes
 
-BRAND = ("name", "kind", "goal", "reward", "points_per_dollar", "color", "accent", "mark", "menu_url", "review_url",
+BRAND = ("name", "kind", "goal", "reward", "points_per_dollar", "scene", "seed", "color", "color2", "color3", "glass", "accent", "shape", "mark", "menu_url", "review_url",
          "instagram_url", "link_label", "link_url")
 PUBLIC = ("slug", "status", "logo_tag") + BRAND
 CONTACT = ("address", "phone", "contact_email", "latitude", "longitude")
@@ -48,7 +48,7 @@ def clean(db, data: dict) -> dict:
     for key in ("name", "reward", "link_label", "address"):
         if key in data and not data[key].isprintable():
             raise Refused(422, "bad_text", "Remove unusual characters and try again.")
-    for key in ("color", "accent"):
+    for key in ("color", "color2", "color3", "accent"):
         if key in data:
             data[key] = data[key].lower()
             if not re.fullmatch(r"#[0-9a-f]{6}", data[key]):

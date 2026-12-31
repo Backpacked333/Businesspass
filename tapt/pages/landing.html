@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="application-name" content="{{product}}">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>{{product}} | Punch cards that live on your customer’s phone</title>
-  <meta name="description" content="A loyalty card for local shops. Customers scan your sign to get it, you scan them to stamp it, and there’s no app to download. From Vantage Solutions.">
+  <title>{{product}} | Punch cards in Apple Wallet</title>
+  <meta name="description" content="A loyalty card for local shops that lives in Apple Wallet and Google Wallet. Customers scan your sign to get it, and it updates after every visit. From Vantage Solutions.">
   <meta name="theme-color" content="#ffffff">
   <link rel="canonical" href="{{address}}/">
   <meta property="og:type" content="website">
   <meta property="og:url" content="{{address}}/">
-  <meta property="og:title" content="{{product}}: the punch card nobody loses">
-  <meta property="og:description" content="Your shop’s loyalty card, on your customer’s phone.">
+  <meta property="og:title" content="{{product}}: your punch card, in Apple Wallet">
+  <meta property="og:description" content="A loyalty card your customers keep in their phone’s wallet.">
   <meta property="og:image" content="{{address}}/static/home/share.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
@@ -28,30 +28,34 @@
   </header>
   <main id="main">
     <section class="hero">
-      <h1>The punch card nobody loses</h1>
-      <p class="lead">Your shop’s loyalty card, right on your customer’s phone. They scan once to get it. You scan once to stamp it.</p>
-      <p class="go"><a class="cta" href="#make">Make your card</a><a class="more" href="#how">See how it works</a></p>
-      <div class="fan" role="group" aria-label="Sample cards"></div>
-      <p class="hint" role="status">Tap the card to stamp it</p>
+      <div class="pitch">
+        <h1>Your punch card, in Apple Wallet</h1>
+        <p class="lead">It sits beside their bank cards and boarding passes, and updates itself after every visit. There’s no app to download. Google Wallet too.</p>
+        <p class="go"><a class="cta" href="#make">Design yours</a><a class="more" href="#how">See how it works</a></p>
+      </div>
+      <div class="hand">
+        <div class="phone"><div class="screen" role="group" aria-label="Sample passes in Apple Wallet"></div></div>
+        <p class="hint" role="status">Tap the pass to stamp it</p>
+      </div>
     </section>
 
     <section class="how" id="how">
-      <h2>Two scans and you’re done</h2>
+      <h2>From your counter to their Wallet</h2>
       <ol>
         <li>
           <h3>They scan your sign</h3>
-          <p>Your card opens on their phone. No app, no password, nothing they have to fill in.</p>
-          <div class="scene"><img src="/static/home/sign.webp" width="720" height="932" alt="A yellow counter sign for Juniper Coffee with a QR code" loading="lazy"></div>
+          <p>Your card opens on their phone right away, with nothing they have to fill in.</p>
+          <div class="scene"><img src="/static/home/sign.webp" width="720" height="932" alt="A counter sign for Rise Bakery with a QR code" loading="lazy"></div>
         </li>
         <li>
-          <h3>You scan their card</h3>
-          <p>Any phone or tablet with a camera is your scanner. One visit, one stamp.</p>
-          <div class="scene" data-scene="stamped" aria-hidden="true"></div>
+          <h3>They add it to Wallet</h3>
+          <p>Now it’s with the cards they already carry, ready at your register.</p>
+          <div class="scene" data-scene="saved" aria-hidden="true"></div>
         </li>
         <li>
-          <h3>They come back for it</h3>
-          <p>The card keeps count, and tells your staff when there’s a free one waiting.</p>
-          <div class="scene" data-scene="ready" aria-hidden="true"></div>
+          <h3>You scan it, it updates</h3>
+          <p>The new stamp shows up on the pass, and their phone tells them when a reward is ready.</p>
+          <div class="scene" data-scene="told" aria-hidden="true"></div>
         </li>
       </ol>
     </section>
@@ -76,7 +80,7 @@
     <section class="make" id="make">
       <div class="desk">
         <h2>Make yours</h2>
-        <p class="lead">Pick a color and a stamp. This is the real card, just as your customers would see it.</p>
+        <p class="lead">Pick a look, then change anything about it: the background, the colors, the glass, the stamps. The pass follows as you go.</p>
         <div class="bench"><noscript>Turn on JavaScript to design a card here.</noscript></div>
       </div>
       <div class="proof" aria-label="Your card so far"></div>
@@ -85,8 +89,8 @@
     <section class="good" id="good">
       <h2>Good to know</h2>
       <dl>
-        <div><dt>Do customers need an app?</dt><dd>No. The card opens in their browser, and giving a name or an email is up to them.</dd></div>
-        <div><dt>Can it go in Apple Wallet?</dt><dd>Yes, and Google Wallet too. The card updates there after every visit.</dd></div>
+        <div><dt>Do customers need an app?</dt><dd>No. Wallet is already on their phone, and giving a name or an email is up to them.</dd></div>
+        <div><dt>What if they don’t use Wallet?</dt><dd>The same card works in any browser, with the same stamps on it. They can add it to Wallet whenever they like.</dd></div>
         <div><dt>What if they get a new phone?</dt><dd>If they left an email, your staff can move the card across with every stamp on it.</dd></div>
         <div><dt>Who can give out stamps?</dt><dd>Only your staff, each with their own PIN, so you can see who stamped what.</dd></div>
         <div><dt>Can we do points instead?</dt><dd>Yes. Give points for every dollar spent, with up to ten rewards to save for.</dd></div>
@@ -98,11 +102,12 @@
   <footer>
     <div class="last">
       <h2>Give them a reason to come back</h2>
-      <a class="cta" href="#make">Make your card</a>
+      <a class="cta" href="#make">Design yours</a>
     </div>
     <div class="line">
       <p>{{product}} comes from <a href="https://www.vantagesolve.com">Vantage Solutions</a>, who build apps, websites and systems for businesses of any size.</p>
       <nav aria-label="Footer"><a href="/login">Shop sign in</a><a href="/privacy">What we store</a></nav>
+      <p class="trade">Apple Wallet is a trademark of Apple Inc. Google Wallet is a trademark of Google LLC.</p>
     </div>
   </footer>
 </body>

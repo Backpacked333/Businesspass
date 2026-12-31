@@ -3,6 +3,7 @@ import {$, api, ask, day, dialog, failure, field, form, h, icon, link, navigate,
   swatch, toast} from './ui.js'
 import {brandFields, number, percent, preview, shopValues, timezones} from './fields.js'
 import {connections} from './wallet.js'
+import {LOOKS} from './look.js'
 
 const signOut = async () => {
   await api('/api/logout', {}).catch(() => {})
@@ -199,9 +200,9 @@ const slugify = name => name.normalize('NFKD').replace(/[^\w\s-]/g, '').trim().t
 
 /** Start a shop, from scratch or from a card someone sent in. */
 function newShop(lead) {
-  const shop = {slug: '', name: '', kind: 'punch', goal: 8, reward: '', points_per_dollar: 1, prizes: [], color: '#153821', accent: '#def893', mark: 'star', logo_tag: '',
+  const shop = {slug: '', name: '', kind: 'punch', goal: 8, reward: '', points_per_dollar: 1, prizes: [], ...LOOKS[0][1], shape: 'round', mark: 'star', logo_tag: '',
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone}
-  if (lead) for (const key of ['name', 'reward', 'goal', 'color', 'accent', 'mark']) shop[key] = lead[key]
+  if (lead) for (const key of ['name', 'reward', 'goal', 'scene', 'seed', 'color', 'color2', 'color3', 'glass', 'accent', 'shape', 'mark']) shop[key] = lead[key]
   let typed = false
   const address = field('Web address', 'slug', {required: true, minlength: '3', maxlength: '40', pattern: '[a-z0-9][a-z0-9\\-]*[a-z0-9]',
     autocapitalize: 'none', spellcheck: 'false', title: 'Lowercase letters, digits and hyphens'},

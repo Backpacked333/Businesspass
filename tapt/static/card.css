@@ -3,28 +3,96 @@
 @font-face { font-family: "Mona Sans"; src: url(fonts/mona-sans-ext.woff2) format("woff2"); font-weight: 200 900; font-stretch: 75% 125%; font-display: swap; unicode-range: U+20, U+A0, U+100-130, U+132-137, U+139-148, U+14A-14D, U+150-151, U+154-17E, U+192, U+1A0-1A1, U+1AF-1B0, U+1E6-1E7, U+218-21B, U+237, U+2C7, U+2DD, U+300-301, U+303-304, U+308-309, U+323, U+1E80-1E85, U+1E9E, U+1EF2-1EF9, U+20A9-20AA, U+20B8-20BA, U+20BF, U+2113 }
 @property --fill { syntax: "<percentage>"; inherits: true; initial-value: 0% }
 
-/* The card: one color lit softly from above, quiet type, and a coin for every visit with the shape cut through it. */
+/* The card: a painted surface with real glass on it, both drawn by glass.js. The plain styles here are what shows if a device can't draw them. */
 .pass { container-type: inline-size; position: relative; isolation: isolate; overflow: hidden; color: var(--on-brand); border-radius: 26px; padding: clamp(20px, 6.4vw, 28px);
-  background: linear-gradient(168deg, var(--high), var(--low));
-  box-shadow: inset 0 0 0 1px #ffffff1f, inset 0 1px #ffffff4d, 0 1px 2px #00000014, 0 30px 50px -24px #00000052 }
+  background: var(--brand); box-shadow: 0 1px 2px #00000014, 0 30px 50px -24px #00000052 }
+.scene-on { position: relative; isolation: isolate }
+.scene-on > canvas { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; border-radius: inherit; pointer-events: none }
+.pass::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 1px #ffffff24, inset 0 1px #ffffff66, inset 0 -1px #ffffff1f }
 .pass-head { display: flex; align-items: center; gap: 12px; min-height: 42px; font-size: 1.0625rem; font-weight: 600; letter-spacing: -.015em }
 .pass-head img { width: 42px; height: 42px; object-fit: contain; border-radius: 12px }
 .pass-head .coin { width: 36px; margin: 0 }
 .pass h2 { font-size: clamp(1.75rem, 10.4cqw, 2.75rem); font-weight: 620; line-height: 1.04; letter-spacing: -.036em; margin: clamp(22px, 8cqw, 36px) 0 clamp(18px, 6cqw, 26px) }
 .pass h2.long { font-size: clamp(1.375rem, 7.2cqw, 2rem); line-height: 1.08 }
 .pass h2.count b { font-weight: 640; font-size: 1.7em; letter-spacing: -.05em; line-height: .9 }
-.pass em { display: block; margin-top: .55rem; color: var(--accent-text); font-style: normal; font-size: 1.0625rem; font-weight: 550; font-stretch: 100%; line-height: 1.3; letter-spacing: -.012em }
+.pass em { display: block; margin-top: .55rem; font-style: normal; font-size: 1.0625rem; font-weight: 550; font-stretch: 100%; line-height: 1.3; letter-spacing: -.012em }
 .stamps { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: clamp(8px, 3cqw, 14px) }
 .coin { display: grid; place-items: center; width: min(100%, 64px); aspect-ratio: 1; flex: none; justify-self: center; border-radius: 50%; color: #0000; background: color-mix(in srgb, var(--on-brand) 9%, #0000); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-brand) 9%, #0000) }
 .coin svg { width: 55%; height: 55% }
-.coin.goal:not(.on) { color: var(--accent) }
-.coin.on { color: var(--brand); background: linear-gradient(var(--accent-high), var(--accent-low)); box-shadow: inset 0 1px #ffffff59, 0 1px 2px #00000029, 0 9px 14px -8px #0000006b }
-.ready { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 20px; padding: 14px; border-radius: var(--round); background: var(--accent); color: var(--on-accent); font-weight: 620 }
+.coin.goal:not(.on) { color: var(--on-brand) }
+.coin.on { color: var(--glyph); background: var(--disc); box-shadow: inset 0 1px #ffffff59, 0 1px 2px #00000029, 0 9px 14px -8px #0000006b }
+.drawn :is(.coin, .ready) { background: none; box-shadow: none }
+.ready { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 20px; padding: 14px; border-radius: 99px; background: var(--disc); color: var(--glyph); font-weight: 620 }
 .balance { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; margin-top: 22px; font-size: .9375rem; font-weight: 500 }
 
 .prizes { list-style: none; display: grid; gap: 14px }
 .prizes li { display: grid; grid-template-columns: 50px 1fr auto; align-items: center; gap: 4px 14px; font-weight: 500 }
 .prizes .got { font-weight: 620 }
 .ring { --fill: var(--share); position: relative; display: grid; place-items: center; width: 50px; height: 50px }
-.ring::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(var(--accent) var(--fill), color-mix(in srgb, var(--on-brand) 22%, #0000) 0); mask: radial-gradient(closest-side, #0000 calc(100% - 3.5px), #000 calc(100% - 3px)) }
+.ring::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(var(--on-brand) var(--fill), color-mix(in srgb, var(--on-brand) 22%, #0000) 0); mask: radial-gradient(closest-side, #0000 calc(100% - 3.5px), #000 calc(100% - 3px)) }
 .ring .coin { width: 38px }
+
+/* The same card as Apple Wallet shows it: one flat color, with the painted surface in the band across it. */
+.wallet { container-type: inline-size; position: relative; overflow: hidden; border-radius: 20px; background: var(--body); color: var(--on-brand); font-family: -apple-system, BlinkMacSystemFont, "Mona Sans", sans-serif;
+  box-shadow: inset 0 0 0 .5px #ffffff2e, 0 1px 2px #0000001f, 0 30px 50px -24px #00000052 }
+.wallet-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 2.6cqw; height: 18.5cqw; padding: 0 4cqw }
+.wallet-top .coin { width: 9.6cqw; margin: 0 }
+.wallet-top img { width: 9.6cqw; height: 9.6cqw; object-fit: contain }
+.wallet-top b { font-size: 4.7cqw; font-weight: 600; letter-spacing: -.02em; line-height: 1.15; max-height: 2.3em; overflow: hidden }
+.wallet-top > span { text-align: right; font-size: 5.6cqw; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums }
+.wallet small { display: block; color: inherit; opacity: 1; font-size: 2.9cqw; font-weight: 600; letter-spacing: .01em; text-transform: uppercase; line-height: 1.35 }
+.band { display: grid; align-items: center; height: 38.4cqw }
+.band .stamps { display: grid; grid-template-columns: repeat(var(--row), var(--cell)); gap: 0; justify-content: center }
+.band .stamps .coin { width: 84%; margin-block: calc(var(--cell) * .08) }
+.bar-line { position: relative; height: 3.1cqw; margin: 0 6cqw }
+.bar-line::before, .bar-line i { content: ""; position: absolute; inset: 0; border-radius: 99px; background: color-mix(in srgb, var(--on-brand) 24%, #0000) }
+.bar-line i { right: auto; width: calc(var(--full) * 100%); background: var(--on-brand) }
+.bar-line .coin { position: absolute; width: 15.4cqw; top: 50%; left: calc(var(--at) * (100% - 7.7cqw)); translate: -50% -50% }
+.wallet-line { padding: 3.6cqw 4cqw 0; min-height: 18cqw }
+.wallet-line span { display: block; font-size: 5.8cqw; letter-spacing: -.02em; line-height: 1.25 }
+.wallet-code { width: 38cqw; margin: 7cqw auto; padding: 0; overflow: hidden; border-radius: 3cqw; background: #fff }
+.wallet-code img { display: block; width: 100%; height: auto; image-rendering: pixelated }
+
+/* The switch between the two, and the turn under a pointer. */
+.switch { display: flex; width: fit-content; margin: 0 auto 22px; padding: 4px; border-radius: 99px; background: #1d1d1f14 }
+.switch button { min-height: 44px; padding: 6px 18px; border: 0; border-radius: 99px; background: none; font-size: .9375rem; font-weight: 600; white-space: nowrap }
+.switch [aria-pressed=true] { background: #fff; box-shadow: 0 1px 2px #0002, 0 6px 14px -8px #0006 }
+.stage { perspective: 1100px }
+.stage > .wallet { width: min(100%, 350px); margin-inline: auto }
+.stage > * { transform: rotateX(var(--turn-x, 0deg)) rotateY(var(--turn-y, 0deg)); transition: transform .25s ease-out }
+
+/* Choosing a look. Every tile is drawn in the shop's own colors. */
+.studio { display: grid; gap: 26px }
+.studio > fieldset, .studio details > fieldset { display: grid; gap: 0; margin: 0; padding: 0; border: 0; min-width: 0 }
+.studio legend { padding: 0; margin-bottom: 11px; font-size: 1rem; font-weight: 600; letter-spacing: -.01em }
+.studio details { display: grid }
+.studio details > * + * { margin-top: 26px }
+.studio summary { font-weight: 600; min-height: 44px; align-content: center; cursor: pointer }
+.tiles { display: grid; grid-template-columns: repeat(var(--across, 6), minmax(0, 1fr)); gap: 12px 10px }
+.tiles :is(label, button) { position: relative; display: grid; gap: 7px; justify-items: center; align-content: start; min-height: 0; padding: 0; border: 0; background: none; font-size: .875rem; font-weight: 550; line-height: 1.25; text-align: center; cursor: pointer }
+.studio input[type=radio] { position: absolute; opacity: 0; width: 1px; height: 1px; min-height: 0; padding: 0 }
+.tile { display: grid; place-items: center; width: 100%; height: 74px; border-radius: 16px; overflow: hidden; background: var(--brand); box-shadow: 0 1px 2px #0002, 0 10px 16px -12px #0007 }
+.tile .coin { width: 38px }
+.tiles :is(label:has(:checked), [aria-pressed=true]) .tile { outline: 2.5px solid var(--ink); outline-offset: 2.5px }
+.tiles label:has(:focus-visible) .tile { outline: 3px solid var(--focus, #1557d6); outline-offset: 3px }
+.tiles :is(label, button):hover .tile { filter: brightness(1.06) }
+.shuffle { justify-self: start; min-height: 44px; padding: 0 18px; margin-top: 14px; border: 0; border-radius: 99px; background: #1d1d1f12; font-weight: 600; font-size: .9375rem }
+.shuffle:hover { background: #1d1d1f20 }
+.inks { display: flex; flex-wrap: wrap; gap: 10px 14px }
+.inks .field { flex: 1 1 96px; min-width: 0 }
+.studio input[type=color] { width: 100%; height: 50px; min-height: 0; padding: 0; border: 0; border-radius: 14px; background: none; appearance: none; box-shadow: none; cursor: pointer }
+.studio input[type=color]::-webkit-color-swatch-wrapper { padding: 0 }
+.studio input[type=color]::-webkit-color-swatch { border: 0; border-radius: 14px; box-shadow: inset 0 0 0 1px #0000002e }
+.studio input[type=color]::-moz-color-swatch { border: 0; border-radius: 14px; box-shadow: inset 0 0 0 1px #0000002e }
+.shapes { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 8px }
+.shapes label { display: grid; place-items: center; aspect-ratio: 1; min-height: 44px; border-radius: 14px; background: #fff; box-shadow: inset 0 0 0 1px #0000000f, 0 1px 2px #0000000d; cursor: pointer; font-size: 1.375rem }
+.shapes label:hover { background: #f5f5f7 }
+.shapes label:has(:checked) { background: #1d1d1f; color: #fff }
+.shapes label:has(:focus-visible) { outline: 3px solid var(--focus, #1557d6); outline-offset: 2px }
+@media (max-width: 620px) {
+  .tiles { --across: 4 }
+  .tiles.few { --across: 3 }
+}
+@media (forced-colors: active) {
+  .scene-on > canvas { display: none }
+}

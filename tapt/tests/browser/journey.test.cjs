@@ -26,10 +26,10 @@ test('a new shop goes from sign-up to its first redeemed reward', {timeout: 9000
   assert.equal(await office.getByLabel('Web address').inputValue(), 'juniper-coffee')
   await office.getByRole('textbox', {name: 'Reward'}).fill('Free coffee')
   await office.getByLabel('Stamps needed').fill('2')
-  await office.getByText('after 2 visits').waitFor()
+  await office.locator('.preview .wallet').getByText('1 stamp to go').waitFor()
   await office.getByRole('radio', {name: 'Coffee', exact: true}).check({force: true})
-  await press(office, 'Midnight and gold')
-  assert.equal(await office.getByLabel('Card color').inputValue(), '#14213d')
+  await press(office, 'Ember')
+  assert.equal(await office.locator('[name=color]').inputValue(), '#2a0508')
   await press(office, 'Add shop')
   await office.getByRole('heading', {name: 'Shop', exact: true}).waitFor()
   await office.locator('.whose').getByText('Juniper Coffee').waitFor()
@@ -37,7 +37,7 @@ test('a new shop goes from sign-up to its first redeemed reward', {timeout: 9000
   await office.locator('#logo').setInputFiles({name: 'logo.png', mimeType: 'image/png',
     buffer: readFileSync(join(__dirname, '../../tools/juniper.png'))})
   await office.getByText('Logo saved').waitFor()
-  await office.locator('.preview .pass img').waitFor()
+  await office.locator('.preview .wallet-top img').waitFor()
 
   await office.getByRole('link', {name: 'Counter', exact: true}).click()
   const [download] = await Promise.all([office.waitForEvent('download'), office.getByRole('link', {name: 'Download US Letter'}).click()])

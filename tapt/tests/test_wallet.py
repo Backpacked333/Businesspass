@@ -13,6 +13,7 @@ import jwt
 from PIL import Image
 
 from service import art, courier, db, issuers, ledger, outbox, shops, wallet
+from service.config import ROOT
 from tests.base import Case
 from tests.stand_ins import DAY, Authority, Phone, World
 
@@ -217,9 +218,9 @@ class ApplePass(WalletCase):
         self.assertNotIn(self.held, data["serialNumber"].upper())
         for name, size in (("icon@3x.png", (87, 87)), ("strip.png", (375, 144)), ("strip@2x.png", (750, 288)), ("strip@3x.png", (1125, 432))):
             self.assertEqual(Image.open(io.BytesIO(phone.files[name])).size, size)
-        self.assertNotIn("logo.png", phone.files)
+        self.assertEqual(Image.open(io.BytesIO(phone.files["logo.png"])).size, (44, 44))  # The stamp stands in until there's a logo.
         with db.tx() as conn:
-            shops.set_logo(conn, 1, (shops.__file__ and (art.ROOT / "tools" / "juniper.png").read_bytes()))
+            shops.set_logo(conn, 1, (ROOT / "tools" / "juniper.png").read_bytes())
         phone.fetch()
         self.assertLessEqual(Image.open(io.BytesIO(phone.files["logo@2x.png"])).height, 100)
 

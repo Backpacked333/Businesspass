@@ -1,4 +1,5 @@
 // Shared helpers: requests, page building, dialogs, shop colors and the card itself.
+import {bodyOf, contrast, discOf, relight, surface, textOn} from './glass.js'
 import ICONS from './icons.js'
 import MARKS from './marks.js'
 
@@ -183,34 +184,13 @@ export const qrImage = (svg, alt) => h('div', {className: 'qr'}, h('img', {src: 
 const PAGE = '#f1f1ed'
 const INK = '#111110'
 
-function luminance(color) {
-  const [r, g, b] = [1, 3, 5].map(at => {
-    const c = parseInt(color.slice(at, at + 2), 16) / 255
-    return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4
-  })
-  return .2126 * r + .7152 * g + .0722 * b
-}
-export function contrast(a, b) {
-  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x)
-  return (light + .05) / (dark + .05)
-}
-// White wherever it reads well, otherwise black. One of them always reaches 4.5:1.
-const textOn = color => contrast('#ffffff', color) >= 4.5 ? '#ffffff' : '#000000'
-
-/** A color nearer to white (255) or black (0). `_mix` in service/art.py does the same. */
-const tone = (color, end, share) => '#' + [1, 3, 5].map(at => parseInt(color.slice(at, at + 2), 16))
-  .map(part => Math.round(part + (end - part) * share).toString(16).padStart(2, '0')).join('')
-
 /** Apply a shop's colors, swapping any that would be unreadable. */
 export function paint(node, shop) {
   const text = textOn(shop.color)
-  // The card is lit from above. Its shading only ever helps its text.
-  const [high, low] = text === '#ffffff' ? [shop.color, tone(shop.color, 0, .1)] : [tone(shop.color, 255, .14), shop.color]
-  const reads = Math.min(contrast(shop.accent, high), contrast(shop.accent, low))
-  const accent = reads >= 3 ? shop.accent : text
+  const accent = shop.glass !== 'clear' && shop.glass !== 'frost' && contrast(shop.accent, shop.color) >= 4.5 ? shop.accent : text
+  const [disc, glyph] = discOf(shop)
   const button = contrast(shop.color, PAGE) >= 3 ? shop.color : INK
-  for (const [name, value] of Object.entries({brand: shop.color, 'on-brand': text, high, low, accent, 'accent-high': tone(accent, 255, .12), 'accent-low': tone(accent, 0, .09), 'accent-text': reads >= 4.5 ? accent : text, 'on-accent': textOn(accent),
-    deep: button, button, 'on-button': textOn(button)})) node.style.setProperty(`--${name}`, value)
+  for (const [name, value] of Object.entries({brand: shop.color, body: bodyOf(shop), 'on-brand': text, accent, 'on-accent': textOn(accent), disc, glyph, button, 'on-button': textOn(button)})) node.style.setProperty(`--${name}`, value)
   return node
 }
 
@@ -242,7 +222,7 @@ export function cardView(shop, card, brief = false, before = null) {
       rewards === 1 ? '1 reward ready to use' : `${rewards} rewards ready to use`),
     h('div', {className: 'balance'}, h('span', {}, `${stamps} of ${goal} stamps`),
       h('span', {}, card.code ? `Card ${card.code.slice(-4)}` : stamps < goal ? `${goal - stamps} to go` : 'Next stamp earns it')))
-  return paint(node, shop)
+  return paint(surface(node, shop), shop)
 }
 
 export const points = count => `${count.toLocaleString()} ${count === 1 ? 'point' : 'points'}`
@@ -252,7 +232,7 @@ export const dollars = cents => (cents / 100).toLocaleString(undefined, {style: 
 /** A points card: the balance, then every reward and how far off it is. */
 function pointsView(shop, card, brief, before) {
   const balance = card.points ?? 0
-  return paint(h('article', {className: 'pass', 'aria-label': `${shop.name} loyalty card`}, passHead(shop),
+  return paint(surface(h('article', {className: 'pass', 'aria-label': `${shop.name} loyalty card`}, passHead(shop),
     h('h2', {className: 'count'}, card.points === undefined ? 'Earn points' : [h('b', {}, balance.toLocaleString()), balance === 1 ? ' point' : ' points'],
       h('em', {}, `${points(shop.points_per_dollar)} per $1`)),
     !brief && h('ul', {className: 'prizes'}, shop.prizes.map(prize => {
@@ -264,7 +244,70 @@ function pointsView(shop, card, brief, before) {
       return h('li', {className: got ? 'got' : ''}, ring, h('span', {}, prize.name),
         h('span', {}, got ? 'Ready to use' : balance ? `${points(prize.cost - balance)} to go` : points(prize.cost)))
     })),
-    card.code && h('div', {className: 'balance'}, h('span', {}, `Card ${card.code.slice(-4)}`))), shop)
+    card.code && h('div', {className: 'balance'}, h('span', {}, `Card ${card.code.slice(-4)}`))), shop), shop)
+}
+
+const count = (number, word) => `${number.toLocaleString()} ${word}${number === 1 ? '' : 's'}`
+
+/** How far along a card is, in the words service/wallet.py puts on the pass: a label, and the line a phone shows when it changes. */
+export function standing(shop, card) {
+  if (shop.kind === 'points') {
+    const balance = card.points ?? 0, got = shop.prizes.filter(prize => prize.cost <= balance).pop()
+    return got ? ['Show this at checkout', `${got.name} ready`] : [shop.prizes[0].name, `${count(shop.prizes[0].cost - balance, 'point')} to go`]
+  }
+  if (card.rewards) return ['Show this at checkout', card.rewards === 1 ? `${shop.reward} ready` : `${card.rewards} rewards ready`]
+  const left = shop.goal - (card.stamps ?? 0)
+  return [shop.reward, left ? `${count(left, 'stamp')} to go` : 'Yours with your next stamp']
+}
+
+/** The card as Apple Wallet shows it. service/wallet.py makes the real one, and service/art.py draws the band across it. */
+export function walletView(shop, card, before = null) {
+  const [label, line] = standing(shop, card), points = shop.kind === 'points', stamps = card.stamps ?? 0
+  const top = h('div', {className: 'wallet-top'}, shop.logo_tag ? h('img', {src: logoUrl(shop), alt: ''}) : coin(shop.mark, true), h('b', {}, shop.name),
+    h('span', {}, h('small', {}, points ? 'Points' : 'Stamps'), points ? (card.points ?? 0).toLocaleString() : `${stamps}/${shop.goal}`))
+  const band = h('div', {className: 'band', 'aria-hidden': 'true'}, points ? bar(shop, card) : stampsIn(shop, stamps, before))
+  if (!shop.logo_tag) surface(top, shop, 2)
+  return paint(h('article', {className: 'wallet', 'aria-label': `${shop.name} card in Apple Wallet`}, top, surface(band, shop, 1),
+    h('div', {className: 'wallet-line'}, h('small', {}, label), h('span', {}, line)),
+    h('div', {className: 'wallet-code'}, h('img', {src: '/static/home/qr.svg', width: 37, height: 37, alt: 'Sample QR code'}))), shop)
+}
+
+/** As few rows as keep each stamp close to its largest size. _stamps in service/art.py does the same. */
+function stampsIn(shop, stamps, before) {
+  const goal = Number(shop.goal), room = rows => Math.min(92 / Math.ceil(goal / rows), 38.4 * .9 / rows, 20)
+  const best = .85 * Math.max(...[1, 2, 3, 4].map(room)), rows = [1, 2, 3, 4].find(n => room(n) >= best)
+  const node = h('div', {className: 'stamps'}, Array.from({length: goal}, (_, n) => coin(n === goal - 1 ? 'gift' : shop.mark, n < stamps, before && n >= before.stamps, n === goal - 1)))
+  node.style.setProperty('--cell', `${room(rows)}cqw`)
+  node.style.setProperty('--row', Math.ceil(goal / rows))
+  return node
+}
+
+function bar(shop, card) {
+  const most = shop.prizes.at(-1).cost, balance = card.points ?? 0
+  const node = h('div', {className: 'bar-line'}, h('i'), shop.prizes.map(prize => {
+    const spot = coin('gift', prize.cost <= balance, false, true)
+    spot.style.setProperty('--at', prize.cost / most)
+    return spot
+  }))
+  node.style.setProperty('--full', Math.min(1, balance / most))
+  return node
+}
+
+/** One card in both of the places a customer sees it, with a switch between them. */
+export function faces(node) {
+  const stage = tilt(h('div', {className: 'stage'})), sides = [['In Apple Wallet', walletView], ['In a browser', cardView]]
+  let side = 0, last
+  const show = (...given) => {
+    last = given
+    stage.replaceChildren(sides[side][1](...given))
+  }
+  const buttons = sides.map(([label], n) => h('button', {type: 'button', 'aria-pressed': String(n === side), onclick: () => {
+    side = n
+    buttons.forEach((button, at) => button.setAttribute('aria-pressed', String(at === n)))
+    show(...last)
+  }}, label))
+  node.append(h('div', {className: 'switch', role: 'group', 'aria-label': 'Where the card is shown'}, buttons), stage)
+  return show
 }
 
 /** A small shower of stamps when someone earns a reward. */
@@ -290,10 +333,12 @@ export function tilt(node) {
     const x = (event.clientX - box.left) / box.width - .5, y = (event.clientY - box.top) / box.height - .5
     node.style.setProperty('--turn-x', `${(-3 * y).toFixed(2)}deg`)
     node.style.setProperty('--turn-y', `${(4 * x).toFixed(2)}deg`)
+    node.querySelectorAll('.scene-on').forEach(part => relight(part, x, y))
   })
   node.addEventListener('pointerleave', () => {
     node.style.removeProperty('--turn-x')
     node.style.removeProperty('--turn-y')
+    node.querySelectorAll('.scene-on').forEach(part => relight(part))
   })
   return node
 }
@@ -306,14 +351,14 @@ export function navigate(label, items, current) {
 }
 
 /** A tiny version of a shop's card, for lists. */
-export const swatch = shop => paint(h('span', {className: 'swatch', 'aria-hidden': 'true'}, shop.logo_tag ? h('img', {src: logoUrl(shop), alt: ''}) : mark(shop.mark)), shop)
+export const swatch = shop => paint(surface(h('span', {className: 'swatch', 'aria-hidden': 'true'}, shop.logo_tag ? h('img', {src: logoUrl(shop), alt: ''}) : mark(shop.mark)), shop), shop)
 
 /** What the printed sign looks like. sign.py draws the real one. */
 export function signView(shop, qr, address) {
   const first = shop.prizes?.[0]
   return paint(h('figure', {className: 'sign', role: 'img', 'aria-label': `Preview of the ${shop.name} sign`},
-    h('div', {className: 'sign-top'}, passHead(shop), h('b', {}, shop.kind === 'points' ? 'Earn points' : shop.reward),
-      h('span', {}, shop.kind === 'points' ? `${points(shop.points_per_dollar)} per $1.${first ? ` ${first.name} at ${points(first.cost)}` : ''}` : `after ${shop.goal} visits`)),
+    surface(h('div', {className: 'sign-top'}, passHead(shop), h('b', {}, shop.kind === 'points' ? 'Earn points' : shop.reward),
+      h('span', {}, shop.kind === 'points' ? `${points(shop.points_per_dollar)} per $1.${first ? ` ${first.name} at ${points(first.cost)}` : ''}` : `after ${shop.goal} visits`)), shop),
     h('div', {className: 'sign-foot'}, h('img', {src: svgUrl(qr), alt: ''}), h('div', {}, h('b', {}, 'Scan to get your card'), h('span', {}, 'Point your phone’s camera at the code.')),
       h('small', {}, address))), shop)
 }

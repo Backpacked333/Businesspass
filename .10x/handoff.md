@@ -1,4 +1,6 @@
 # Handoff
+
+**Now:** the card look is being redone. Read "New card look, in progress" in `status.md` first: the glass drawing in the code is a rejected draft. Apple Wallet stays the lead of the home page, and Wallet passes stay one flat color because Apple allows nothing else there.
 Latest: the home page and our own icons are built and tested, see `decisions/sde/landing-page.md`. They add migration `006_leads.sql`, which must run before the new version is released.
 Before that: the premium redesign is built and tested, see `decisions/sde/premium-redesign.md`. It adds migration `005_marks.sql`, which must run before the new version is released.
 To: the owners. Wallet passed QA and security review. It has never met a real Apple or Google account.

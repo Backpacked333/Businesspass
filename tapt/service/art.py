@@ -9,23 +9,30 @@ from functools import lru_cache
 from math import ceil
 from typing import NamedTuple
 
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageOps
 
-from . import marks
-from .config import ROOT
-from .sign import contrast, text_on
+from . import marks, scene
+from .sign import GLASS, body, colors, glyph, text_on
 
 STRIP = (1125, 432)  # Apple, at three pixels to the point.
 HERO = (1032, 812)  # Google.
 STEPS = 40  # How finely a points bar moves. It bounds how many pictures a shop can have.
-SHARP = 3  # Drawn this much larger, then reduced, for smooth edges.
+WIDE = 375  # Pictures are laid out this wide, like the card on a phone.
+SHARP = 3  # Shapes are drawn this much larger, then reduced, for smooth edges.
 
 
 class Look(NamedTuple):
     """What decides a shop's pictures."""
     mark: str
-    color: str
-    accent: str
+    scene: str
+    seed: int
+    colors: tuple
+    body: str  # The flat color around the picture.
+    glass: str
+    accent: str  # The glass's own color, when it has one.
+    shape: str
+    ink: str  # Text and shapes on the card itself.
+    glyph: str  # Shapes on the glass.
     places: tuple  # Punch: (goal,). Points: each reward's place along the bar, from 0 to 1.
     points: bool
 
@@ -33,10 +40,9 @@ class Look(NamedTuple):
 def look(shop: dict, prizes: list) -> Look:
     points = shop["kind"] == "points"
     top = prizes[-1]["cost"] if prizes else 1
-    ink = text_on(shop["color"])
-    accent = shop["accent"] if contrast(shop["accent"], shop["color"]) >= 3 else ink
     places = tuple(round(p["cost"] / top, 3) for p in prizes) if points else (shop["goal"],)
-    return Look(shop["mark"], shop["color"], accent, places, points)
+    return Look(shop["mark"], shop["scene"], shop["seed"], colors(shop), body(shop), shop["glass"], shop["accent"], shop["shape"],
+                text_on(shop["color"]), glyph(shop), places, points)
 
 
 def progress(shop: dict, prizes: list, card: dict) -> tuple[int, int]:
@@ -58,61 +64,59 @@ def pairs(shop: dict, prizes: list) -> set[tuple[int, int]]:
 
 def tag(shop: dict, prizes: list) -> str:
     """Changes whenever the pictures do, so saved copies can be kept forever."""
-    seed = repr((look(shop, prizes), shop["name"], shop["logo_tag"], 4))
+    seed = repr((look(shop, prizes), shop["name"], shop["logo_tag"], 5))
     return hashlib.sha256(seed.encode()).hexdigest()[:12]
 
 
 def _png(image: Image.Image, colors: int = 0) -> bytes:
     out = io.BytesIO()
     if colors:
-        image = image.convert("RGB").quantize(colors, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+        image = image.convert("RGB")  # Pillow only dithers toward a palette it's handed, and gradients show bands without it.
+        image = image.quantize(palette=image.quantize(colors, method=Image.Quantize.MEDIANCUT), dither=Image.Dither.FLOYDSTEINBERG)
     image.save(out, "PNG", optimize=True)
     return out.getvalue()
 
 
-def _mix(color: str, other: str, share: float) -> tuple:
-    a, b = (tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) for c in (color, other))
-    return tuple(round(x + (y - x) * share) for x, y in zip(a, b))
-
-
 def _press(image, name: str, x: float, y: float, side: float, fill):
     """Draw a shape centered on a point."""
-    shape = marks.mask(name, round(side))
+    side = round(side)
+    shape = marks.mask(name, side * SHARP).resize((side, side), Image.Resampling.LANCZOS)
     image.paste(fill, (round(x - shape.width / 2), round(y - shape.height / 2)), shape)
 
 
-def _font(text: str, size: float):
-    face = ImageFont.truetype(str(ROOT / "service" / "fonts" / "TaptSign-Display.ttf"), round(size))
-    known = _known()
-    return face if all(ord(c) in known for c in text) else ImageFont.truetype(
-        str(ROOT / "service" / "fonts" / "DejaVuSans-Bold.ttf"), round(size))
+class _Picture:
+    """Glass and shapes placed on a scene, in the web card's CSS pixels, then drawn together."""
+
+    def __init__(self, look: Look, size: tuple):
+        self.look, self.size, self.width, self.height = look, size, WIDE, WIDE * size[1] / size[0]
+        self.pieces, self.shapes = [], []
+
+    def coin(self, x, y, r, name: str, on: bool, prize: bool = False):
+        """One place on the card: a disc of the shop's glass once it's earned, and a hollow in the card before that."""
+        square = self.look.shape == "square"
+        self.pieces.append(((x, y, r, r, r * .64 if square else r), GLASS[self.look.glass] if on else scene.EMPTY, square))
+        if on or prize:
+            self.shapes.append((name, x, y, r * 1.1, self.look.glyph if on else self.look.ink))
+
+    def draw(self) -> Image.Image:
+        look, wide = self.look, self.size[0]
+        painted, ground = _ground(look.scene, look.seed, look.colors, look.body, look.ink == "#ffffff", look.accent, self.size)
+        image = Image.fromarray(painted.paint(ground, self.pieces))
+        for name, x, y, side, color in self.shapes:
+            _press(image, name, x * wide / WIDE, y * wide / WIDE, side * wide / WIDE, color)
+        return image
 
 
-@lru_cache(maxsize=1)
-def _known():
-    from reportlab.pdfbase import pdfmetrics
-    return frozenset(pdfmetrics.getFont("TaptSign-Display").face.charToGlyph)
+@lru_cache(maxsize=8)
+def _ground(kind: str, seed: int, colors: tuple, body: str, white: bool, tint: str, size: tuple) -> tuple:
+    """A shop's bare background, which every picture of its cards shares. Each takes about ten megabytes."""
+    painted = scene.Scene(kind, seed, colors, white, tint, WIDE, WIDE * size[1] / size[0])
+    return painted, painted.ground(size[0], body, "both" if size == STRIP else "top")
 
 
-def _coin(image, look: "Look", x, y, r, name: str, on: bool, prize: bool = False):
-    """One place on the card: a coin with the shape cut through it once it's earned, and a quiet spot before that."""
-    box = tuple(round(v) for v in (x - r, y - r, x + r, y + r))
-    if on:  # Lit from above, as on the web card.
-        side = box[2] - box[0]
-        disc = Image.new("L", (side, side))
-        ImageDraw.Draw(disc).ellipse((0, 0, side - 1, side - 1), fill=255)
-        light = Image.linear_gradient("L").resize((side, side))
-        low, high = (Image.new("RGB", disc.size, _mix(look.accent, *end)) for end in (("#000000", .09), ("#ffffff", .12)))
-        image.paste(Image.composite(low, high, light), box[:2], disc)
-    else:
-        ImageDraw.Draw(image).ellipse(box, fill=_mix(look.color, text_on(look.color), .11))
-    if on or prize:
-        _press(image, name, x, y, r * 1.1, look.color if on else look.accent)
-
-
-def _stamps(image, look: Look, filled: int, size: tuple):
+def _stamps(picture, look: Look, filled: int):
     goal, = look.places
-    width, height = size[0] * SHARP, size[1] * SHARP
+    width, height = picture.width, picture.height
     wide = width / height > 2
     def room(rows):
         return min(width * .92 / ceil(goal / rows), height * (.9 if wide else .86) / rows, width * .2)
@@ -120,63 +124,77 @@ def _stamps(image, look: Look, filled: int, size: tuple):
     # As few rows as keep each stamp close to its largest size.
     rows = next(n for n in range(1, 5) if room(n) >= .85 * max(map(room, range(1, 5))))
     columns, cell = ceil(goal / rows), room(rows)
-    r = cell * .43
+    r = cell * .42
     for n in range(goal):
         row = n // columns
         across = min(columns, goal - row * columns)
         x = width / 2 + (n % columns - (across - 1) / 2) * cell
         y = height / 2 + (row - (rows - 1) / 2) * cell
         last = n == goal - 1
-        _coin(image, look, x, y, r, "gift" if last else look.mark, n < filled, last)
+        picture.coin(x, y, r, "gift" if last else look.mark, n < filled, last)
 
 
-def _bar(image, look: Look, filled: int, reached: int, size: tuple):
+def _bar(picture, look: Look, filled: int, reached: int):
     """A points bar with a gift at each reward."""
-    width, height = size[0] * SHARP, size[1] * SHARP
-    ink = text_on(look.color)
-    draw = ImageDraw.Draw(image)
+    width, height = picture.width, picture.height
     r = min(height * .2, width * .07)
     left, right, y, half = width * .06, width * .94 - r, height / 2, r * .2
-    draw.rounded_rectangle((left, y - half, right, y + half), radius=half, fill=_mix(look.color, ink, .28))
+    track = (left + right) / 2, y, (right - left) / 2, half, half
+    picture.pieces.append((track, scene.EMPTY, False))
     if filled:
-        draw.rounded_rectangle((left, y - half, max(left + 2 * half, left + (right - left) * filled / STEPS), y + half),
-                               radius=half, fill=look.accent)
+        reach = max(half, (right - left) * filled / STEPS / 2)
+        picture.pieces.append(((left + reach, y, reach, half, half), max(scene.FROST, GLASS[look.glass]), False))
     placed = right + 9 * r
     for n in reversed(range(len(look.places))):
         x = left + (right - left) * look.places[n]
         if placed - x < 2.15 * r:  # No room beside the next one. The back of the pass lists every reward.
             continue
         placed = x
-        draw.ellipse((x - r * 1.14, y - r * 1.14, x + r * 1.14, y + r * 1.14), fill=look.color)  # A clear edge around the coin.
-        _coin(image, look, x, y, r, "gift", n < reached, True)
+        picture.coin(x, y, r, "gift", n < reached, True)
+
+
+@lru_cache(maxsize=16)
+def _strip(look: Look, filled: int, reached: int, size: tuple) -> Image.Image:
+    picture = _Picture(look, size)
+    if look.points:
+        _bar(picture, look, filled, reached)
+    else:
+        _stamps(picture, look, filled)
+    return picture.draw()
 
 
 @lru_cache(maxsize=256)
 def strip(look: Look, filled: int, reached: int, size: tuple = STRIP, scale: float = 1) -> bytes:
-    # One flat color, so the picture runs straight into the rest of the pass.
-    image = Image.new("RGB", (size[0] * SHARP, size[1] * SHARP), look.color)
-    if look.points:
-        _bar(image, look, filled, reached, size)
-    else:
-        _stamps(image, look, filled, size)
-    return _png(image.resize((round(size[0] * scale), round(size[1] * scale)), Image.Resampling.LANCZOS), 256)
-
-
-def _monogram(name: str) -> str:
-    return next((c.upper() for c in name if c.isalnum()), "•")[:1]
+    """The band across a pass. Wallet only allows one flat color around it, so its edges melt into that color."""
+    image = _strip(look, filled, reached, size)
+    if scale < 1:
+        image = image.resize((round(size[0] * scale), round(size[1] * scale)), Image.Resampling.LANCZOS)
+    return _png(image, 256)
 
 
 @lru_cache(maxsize=128)
-def square(name: str, color: str, logo: bytes | None, side: int, inset: float) -> bytes:
-    """The logo, or the shop's initial, on its color. The inset leaves room for a round crop."""
-    image = Image.new("RGB", (side, side), color)
+def square(look: Look, logo: bytes | None, side: int, inset: float) -> bytes:
+    """The logo on the shop's color, or its stamp on the shop's scene. The inset leaves room for a round crop."""
     if logo:
-        room = round(side * (1 - 2 * inset))
+        image, room = Image.new("RGB", (side, side), look.body), round(side * (1 - 2 * inset))
         mark = ImageOps.contain(Image.open(io.BytesIO(logo)).convert("RGBA"), (room, room), Image.Resampling.LANCZOS)
         image.paste(mark, ((side - mark.width) // 2, (side - mark.height) // 2), mark)
     else:
-        letter = _monogram(name)
-        ImageDraw.Draw(image).text((side / 2, side / 2), letter, font=_font(letter, side * .56), fill=text_on(color), anchor="mm")
+        painted = scene.Scene(look.scene, look.seed, look.colors, look.ink == "#ffffff", look.accent, 100, 100)
+        image = Image.fromarray(painted.paint(painted.ground(side)))
+        _press(image, look.mark, side / 2, side / 2, side * .6 * (1 - inset), look.ink)
+    return _png(image)
+
+
+@lru_cache(maxsize=64)
+def badge(look: Look, scale: int) -> bytes:
+    """What stands in for a logo at the top of an Apple pass: the shop's stamp on its glass."""
+    side = 44
+    painted = scene.Scene(look.scene, look.seed, look.colors, look.ink == "#ffffff", look.accent, side, side)
+    square, r = look.shape == "square", 18
+    image = Image.fromarray(painted.paint(painted.ground(side * scale, look.body, "all"),
+                                          [((side / 2, side / 2, r, r, r * .64 if square else r), GLASS[look.glass], square)]))
+    _press(image, look.mark, side * scale / 2, side * scale / 2, r * 1.1 * scale, look.glyph)
     return _png(image)
 
 

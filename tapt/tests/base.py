@@ -88,10 +88,10 @@ class Case(unittest.TestCase):
             token = auth.welcome_link(conn, person["id"])
         web = self.client()
         secret = web.post("/api/welcome", {"token": token})["secret"]
-        self.secret = secret
         web.post("/api/welcome/finish", {"token": token, "password": PASSWORD, "code": self.code(secret)})
         self.sql("UPDATE accounts SET totp_step=0")
-        web.post("/api/login", {"email": email, "password": PASSWORD, "code": self.code(secret)})
+        self.spent = self.code(secret)
+        web.post("/api/login", {"email": email, "password": PASSWORD, "code": self.spent})
         return web
 
     @staticmethod
