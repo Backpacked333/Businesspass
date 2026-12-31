@@ -18,7 +18,7 @@ from .sign import contrast, text_on
 STRIP = (1125, 432)  # Apple, at three pixels to the point.
 HERO = (1032, 812)  # Google.
 STEPS = 40  # How finely a points bar moves. It bounds how many pictures a shop can have.
-SHARP = 2  # Drawn this much larger, then reduced, for smooth edges.
+SHARP = 3  # Drawn this much larger, then reduced, for smooth edges.
 
 
 class Look(NamedTuple):
@@ -58,7 +58,7 @@ def pairs(shop: dict, prizes: list) -> set[tuple[int, int]]:
 
 def tag(shop: dict, prizes: list) -> str:
     """Changes whenever the pictures do, so saved copies can be kept forever."""
-    seed = repr((look(shop, prizes), shop["name"], shop["logo_tag"], 3))
+    seed = repr((look(shop, prizes), shop["name"], shop["logo_tag"], 4))
     return hashlib.sha256(seed.encode()).hexdigest()[:12]
 
 
@@ -97,9 +97,17 @@ def _known():
 def _coin(image, look: "Look", x, y, r, name: str, on: bool, prize: bool = False):
     """One place on the card: a coin with the shape cut through it once it's earned, and a quiet spot before that."""
     box = tuple(round(v) for v in (x - r, y - r, x + r, y + r))
-    ImageDraw.Draw(image).ellipse(box, fill=look.accent if on else _mix(look.color, text_on(look.color), .13))
+    if on:  # Lit from above, as on the web card.
+        side = box[2] - box[0]
+        disc = Image.new("L", (side, side))
+        ImageDraw.Draw(disc).ellipse((0, 0, side - 1, side - 1), fill=255)
+        light = Image.linear_gradient("L").resize((side, side))
+        low, high = (Image.new("RGB", disc.size, _mix(look.accent, *end)) for end in (("#000000", .09), ("#ffffff", .12)))
+        image.paste(Image.composite(low, high, light), box[:2], disc)
+    else:
+        ImageDraw.Draw(image).ellipse(box, fill=_mix(look.color, text_on(look.color), .11))
     if on or prize:
-        _press(image, name, x, y, r * 1.06, look.color if on else look.accent)
+        _press(image, name, x, y, r * 1.1, look.color if on else look.accent)
 
 
 def _stamps(image, look: Look, filled: int, size: tuple):
@@ -151,7 +159,7 @@ def strip(look: Look, filled: int, reached: int, size: tuple = STRIP, scale: flo
         _bar(image, look, filled, reached, size)
     else:
         _stamps(image, look, filled, size)
-    return _png(image.resize((round(size[0] * scale), round(size[1] * scale)), Image.Resampling.LANCZOS), 128)
+    return _png(image.resize((round(size[0] * scale), round(size[1] * scale)), Image.Resampling.LANCZOS), 256)
 
 
 def _monogram(name: str) -> str:

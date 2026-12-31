@@ -3,8 +3,8 @@
     pip install shapely
     python tools/draw.py
 
-The house style is restraint: one tone, one weight, precise curves, and at most one detail inside a shape.
-Stamp shapes are solid, with even gaps between parts. Interface icons are single-weight lines.
+The house style is restraint: one tone, precise curves and only the details that make a thing recognizable.
+Stamp shapes are solid, with fine, even gaps between parts. Interface icons are single-weight lines.
 Everything sits in a 256 box, counting down from the top.
 """
 import json
@@ -19,7 +19,7 @@ from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
 ROOT = Path(__file__).resolve().parent.parent
-GAP = 10  # Between parts.
+GAP = 8  # Between parts.
 FINE = 48  # Points in a quarter turn, before curves are fitted.
 
 
@@ -107,7 +107,7 @@ def cut(shape, *others, gap=GAP):
 
 # --- the stamp shapes ----------------------------------------------------------------
 
-THIN = 15  # Handles, stems and rims.
+THIN = 13  # Handles, stems and rims.
 
 
 def rim(shape, w=THIN):
@@ -116,8 +116,8 @@ def rim(shape, w=THIN):
 
 
 def star():
-    tips = [(128 + r * math.sin(math.pi * n / 5), 138 - r * math.cos(math.pi * n / 5)) for n in range(10) for r in [118 if n % 2 == 0 else 55]]
-    return soften(Polygon(tips), 7, 3)
+    tips = [(128 + r * math.sin(math.pi * n / 5), 138 - r * math.cos(math.pi * n / 5)) for n in range(10) for r in [124 if n % 2 == 0 else 62]]
+    return soften(Polygon(tips), 11, 5)
 
 
 def heart():
@@ -126,9 +126,11 @@ def heart():
 
 
 def coffee():
-    cup = soften(fill("M36 60 L188 60 L188 116 C188 160 158 184 112 184 C66 184 36 160 36 116 Z"), 12)
-    handle = rim(oval(188, 108, 42, 36)) - box(0, 0, 180, 256)
-    return join(cup, handle, line((40, 212), (184, 212), w=THIN))
+    cup = soften(fill("M36 78 L184 78 C184 138 164 182 110 182 C56 182 36 138 36 78 Z"), 8)
+    handle = rim(oval(186, 114, 36, 33)) - fill("M0 0 L176 0 L176 100 L160 160 L0 200 Z")
+    saucer = soften(fill("M20 196 L200 196 C196 214 180 222 156 222 L64 222 C40 222 24 214 20 196 Z"), 6)
+    steam = join(*[stroke(f"M{x} 62 C{x - 13} 50 {x + 13} 38 {x} 24", 10) for x in (88, 132)])
+    return join(cup, handle, saucer, steam)
 
 
 def bean():
@@ -138,8 +140,8 @@ def bean():
 
 
 def bread():
-    loaf = soften(fill("M18 144 C18 90 66 62 128 62 C190 62 238 90 238 144 C238 180 214 196 186 196 L70 196 C42 196 18 180 18 144 Z"), 10)
-    return loaf - join(*[line((x + 11, 96), (x - 11, 140), w=11) for x in (80, 128, 176)])
+    loaf = soften(fill("M16 146 C16 90 66 58 128 58 C190 58 240 90 240 146 C240 184 214 198 184 198 L72 198 C42 198 16 184 16 146 Z"), 10)
+    return loaf - join(*[oval(x, y, 6, 30, 24) for x, y in ((76, 118), (128, 110), (180, 118))])
 
 
 def cookie():
@@ -148,16 +150,17 @@ def cookie():
 
 
 def cake():
-    base = block(34, 108, 222, 222, 24)
-    wave = stroke("M10 164 C32 164 38 146 62 146 C88 146 88 166 114 166 C140 166 140 146 166 146 C192 146 196 164 246 164", GAP)
-    flame = fill("M128 18 C140 34 142 42 142 48 C142 57 136 62 128 62 C120 62 114 57 114 48 C114 42 116 34 128 18 Z", 2)
-    return join(base - wave, line((128, 80), (128, 104), w=THIN), box(120.5, 100, 135.5, 112), flame)
+    cake = block(32, 100, 224, 222, 26)
+    icing = soften(join(box(0, 0, 256, 130), *[line((x, 120), (x, y), w=34) for x, y in ((48, 146), (88, 134), (128, 150), (168, 134), (208, 146))]), 8, 8)
+    flame = fill("M128 16 C139 30 143 39 143 46 C143 56 136 62 128 62 C120 62 113 56 113 46 C113 39 117 30 128 16 Z", 2)
+    return join(cake & icing, soften(cake - grow(icing, GAP), 3), line((128, 76), (128, 104), w=THIN), flame)
 
 
 def ice_cream():
-    scoop = soften(join(dot(128, 80, 64), block(48, 94, 208, 130, 18)), 6, 9) - box(0, 130, 256, 256)
-    cone = soften(Polygon([(62, 130 + GAP), (194, 130 + GAP), (128, 256)]), 9)
-    return join(scoop, cone)
+    scoop = soften(join(dot(128, 78, 62), *[dot(x, 122, r) for x, r in ((66, 21), (107, 25), (149, 25), (190, 21))]), 6, 8)
+    cone = soften(Polygon([(62, 128), (194, 128), (128, 262)]), 9)
+    lines = join(*[line(a, b, w=6) for a, b in (((92, 120), (164, 236)), ((136, 120), (186, 200)), ((164, 120), (92, 236)), ((120, 120), (70, 200)))])
+    return join(scoop, cut(cone, scoop) - lines)
 
 
 def pizza():
@@ -167,23 +170,26 @@ def pizza():
 
 
 def burger():
-    top = soften(fill("M26 116 C26 66 70 38 128 38 C186 38 230 66 230 116 Z"), 11)
-    bottom = soften(fill("M30 176 L226 176 C226 204 208 218 184 218 L72 218 C48 218 30 204 30 176 Z"), 9)
-    return join(top, line((34, 146), (222, 146), w=24), bottom)
+    top = soften(fill("M26 106 C26 58 70 32 128 32 C186 32 230 58 230 106 Z"), 11)
+    lettuce = stroke("M28 126 C44 126 46 138 62 138 C78 138 80 126 96 126 C112 126 114 138 130 138 C146 138 148 126 164 126 C180 126 182 138 198 138 C214 138 214 126 228 126", 12)
+    bottom = soften(fill("M30 188 L226 188 C226 212 208 224 184 224 L72 224 C48 224 30 212 30 188 Z"), 9)
+    return join(top, lettuce, line((36, 165), (220, 165), w=26), bottom)
 
 
 def bowl():
-    dish = soften(fill("M20 124 L236 124 C236 172 208 202 172 212 L172 224 L84 224 L84 212 C48 202 20 172 20 124 Z"), 9)
-    rice = soften(fill("M46 114 C46 84 74 66 106 66 C138 66 164 84 164 114 Z"), 7)
-    sticks = join(line((170, 110), (208, 26), w=11), line((192, 112), (232, 38), w=11))
-    return join(dish, rice, sticks - box(0, 114, 256, 256))
+    dish = soften(fill("M18 126 L238 126 C236 172 208 204 172 214 C170 224 166 226 158 226 L98 226 C90 226 86 224 84 214 C48 204 20 172 18 126 Z"), 7)
+    rice = soften(fill("M36 118 C40 88 62 84 74 74 C92 58 120 58 136 74 C148 86 164 90 168 118 Z"), 6)
+    sticks = join(line((172, 120), (204, 22), w=10), line((194, 120), (232, 32), w=10)) - box(0, 118, 256, 256)
+    return join(dish, rice, sticks)
 
 
 def beer():
-    glass = soften(block(44, 40, 176, 226, 22), 4)
-    handle = rim(block(140, 88, 228, 190, 34)) - box(0, 0, 172, 256)
-    wave = stroke("M20 96 C44 96 50 82 74 82 C98 82 98 100 122 100 C146 100 150 86 200 86", GAP)
-    return join(glass - wave - join(*[line((x, 132), (x, 190), w=11) for x in (88, 132)]), handle)
+    foam = join(dot(66, 66, 30), dot(106, 50, 34), dot(148, 60, 30), block(40, 60, 176, 98, 18), line((74, 90), (74, 118), w=26))
+    foam = soften(foam, 3, 6)
+    glass = soften(Polygon([(44, 60), (172, 60), (168, 232), (48, 232)]), 18)
+    handle = rim(block(130, 104, 226, 200, 36)) - box(0, 0, 170, 256)
+    slots = join(*[line((x, 142), (x, 200), w=10) for x in (90, 128)])
+    return join(foam, soften(cut(glass, foam) - box(0, 0, 256, 60), 4, 1) - slots, handle)
 
 
 def wine():
@@ -201,13 +207,14 @@ def scissors():
 
 
 def dryer():
-    body = soften(join(dot(94, 92, 64), Polygon([(94, 28), (206, 56), (206, 128), (94, 156)])), 9)
-    handle = turn(block(76, 120, 120, 238, 18), 10, (98, 140))
-    return join(body - dot(94, 92, 21), cut(handle, body), line((228, 62), (228, 122), w=THIN))
+    body = soften(fill("M94 24 C136 24 160 52 212 54 L212 130 C160 132 136 160 94 160 C56 160 26 130 26 92 C26 54 56 24 94 24 Z"), 7)
+    handle = soften(fill("M78 150 L128 140 C126 172 120 204 112 226 C108 238 100 240 90 238 C76 236 72 230 74 216 Z"), 8)
+    return join(body - rim(dot(94, 92, 34), GAP), soften(cut(handle, body), 4), line((232, 60), (232, 124), w=THIN))
 
 
 def drop():
-    return soften(fill("M128 14 C170 68 212 112 212 158 C212 206 174 240 128 240 C82 240 44 206 44 158 C44 112 86 68 128 14 Z"), 6)
+    whole = soften(fill("M128 14 C170 68 212 112 212 158 C212 206 174 240 128 240 C82 240 44 206 44 158 C44 112 86 68 128 14 Z"), 6)
+    return whole - arc(128, 156, 56, 98, 168, 11)
 
 
 def petal(long, wide, by, x=128, y=206):
@@ -224,9 +231,10 @@ def flower():
 
 
 def leaf():
-    whole = soften(fill("M226 26 C234 130 204 214 112 214 C50 214 26 166 40 118 C60 54 134 36 226 26 Z"), 9)
-    vein = stroke("M70 188 C94 150 122 120 162 92", GAP)
-    return join(whole - vein, stroke("M30 236 C40 220 52 206 70 188", THIN) - whole)
+    whole = soften(fill("M228 24 C238 128 206 216 112 216 C50 216 24 166 38 118 C58 52 134 36 228 24 Z"), 8)
+    vein = stroke("M66 194 C92 152 126 116 176 78", GAP)
+    side = join(stroke("M104 146 C104 130 102 114 98 100", 7), stroke("M118 132 C136 134 156 134 174 130", 7))
+    return join(whole - vein - side, stroke("M28 238 C38 222 50 208 66 194", THIN) - whole)
 
 
 def barbell():
@@ -234,21 +242,25 @@ def barbell():
 
 
 def sneaker():
-    upper = soften(fill("M24 66 C44 88 74 88 94 58 L124 76 C142 110 172 124 208 134 C228 140 238 150 238 170 L22 170 C16 132 16 98 24 66 Z"), 8)
-    sole = soften(fill("M20 180 L240 180 C240 202 230 212 212 212 L46 212 C28 212 20 202 20 180 Z"), 8)
-    return join(upper - join(line((116, 100), (98, 114), w=GAP), line((134, 120), (116, 134), w=GAP)), sole)
+    upper = fill("M24 84 C24 70 36 66 46 74 C62 86 80 82 92 62 C98 52 110 52 116 62 C134 92 158 112 198 120 C226 126 238 140 238 168 L20 168 C18 140 20 110 24 84 Z", 7)
+    sole = soften(fill("M18 176 L240 176 C240 200 228 210 206 210 L50 210 C28 210 18 200 18 176 Z"), 7)
+    laces = join(*[line((x, y), (x - 17, y + 14), w=GAP) for x, y in ((128, 82), (146, 99), (166, 113))])
+    heel = stroke("M18 128 C44 126 62 142 66 172", GAP)
+    return join(upper - laces - heel, sole)
 
 
 def bicycle():
-    wheels = both(rim(dot(62, 164, 48), 13))
-    return join(wheels, *[line(*points, w=13) for points in (((62, 164), (102, 98), (164, 98), (122, 164), (62, 164)), ((92, 76), (122, 164)),
-                                                              ((152, 60), (194, 164)), ((152, 60), (176, 60)), ((76, 74), (108, 74)))])
+    wheels = both(join(rim(dot(62, 164, 50), 11), dot(62, 164, 9)))
+    return join(wheels, *[line(*points, w=11) for points in (((62, 164), (102, 98), (166, 98), (122, 164), (62, 164)), ((93, 74), (122, 164)),
+                                                              ((153, 58), (194, 164)), ((153, 58), (178, 58)), ((76, 72), (110, 72)))])
 
 
 def car():
-    body = join(block(18, 104, 238, 188, 30), soften(Polygon([(46, 130), (72, 40), (184, 40), (210, 130)]), 20))
-    wheels = both(block(34, 160, 74, 220, 13))
-    return join(body, wheels) - soften(Polygon([(76, 100), (89, 58), (167, 58), (180, 100)]), 8) - both(dot(60, 146, 13))
+    body = join(block(18, 102, 238, 188, 32), soften(Polygon([(44, 130), (72, 38), (184, 38), (212, 130)]), 22))
+    glass = soften(Polygon([(74, 98), (88, 55), (168, 55), (182, 98)]), 9)
+    tires = both(soften(block(36, 150, 74, 222, 12), 1)) - grow(body, GAP)
+    lamps = both(oval(58, 140, 17, 12))
+    return join(body - glass - lamps - line((104, 150), (152, 150), w=GAP), soften(tires, 3))
 
 
 def paw():
@@ -261,8 +273,9 @@ def tooth():
 
 
 def book():
-    page = soften(fill("M123 70 C98 48 62 44 20 48 L20 196 C62 192 98 198 123 220 Z"), 8, 3)
-    return both(page)
+    page = soften(fill("M124 62 C98 42 62 38 20 42 L20 186 C62 182 98 188 124 210 Z"), 7, 3)
+    cover = stroke("M22 206 C62 200 96 206 128 230", 11)
+    return both(join(page, cover))
 
 
 def bag():
@@ -271,8 +284,9 @@ def bag():
 
 
 def crown():
-    top = soften(Polygon([(28, 86), (82, 126), (128, 52), (174, 126), (228, 86), (206, 184), (50, 184)]), 8, 5)
-    return join(top, both(dot(26, 74, 13)), dot(128, 42, 13), line((58, 212), (198, 212), w=THIN + 3))
+    top = soften(Polygon([(28, 88), (82, 126), (128, 50), (174, 126), (228, 88), (208, 180), (48, 180)]), 8, 5)
+    gem = soften(Polygon([(128, 122), (142, 142), (128, 162), (114, 142)]), 3)
+    return join(top - gem, both(dot(26, 74, 13)), dot(128, 38, 13), block(48, 180 + GAP, 208, 218, 9))
 
 
 def gift():
@@ -294,7 +308,7 @@ MARKS = {
 
 # --- the interface icons ---------------------------------------------------------------
 
-FINE_LINE = 18
+FINE_LINE = 16
 
 
 def lines(*paths, w=FINE_LINE):

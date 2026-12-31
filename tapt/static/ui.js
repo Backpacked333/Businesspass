@@ -197,16 +197,19 @@ export function contrast(a, b) {
 // White wherever it reads well, otherwise black. One of them always reaches 4.5:1.
 const textOn = color => contrast('#ffffff', color) >= 4.5 ? '#ffffff' : '#000000'
 
+/** A color nearer to white (255) or black (0). `_mix` in service/art.py does the same. */
+const tone = (color, end, share) => '#' + [1, 3, 5].map(at => parseInt(color.slice(at, at + 2), 16))
+  .map(part => Math.round(part + (end - part) * share).toString(16).padStart(2, '0')).join('')
+
 /** Apply a shop's colors, swapping any that would be unreadable. */
 export function paint(node, shop) {
   const text = textOn(shop.color)
-  const shade = text === '#ffffff' ? '#000000' : '#ffffff'  // The card's shading only ever helps its text.
-  const deep = '#' + [1, 3, 5].map(at => Math.round(.93 * parseInt(shop.color.slice(at, at + 2), 16)
-    + .07 * parseInt(shade.slice(at, at + 2), 16)).toString(16).padStart(2, '0')).join('')
-  const reads = Math.min(contrast(shop.accent, shop.color), contrast(shop.accent, deep))
+  // The card is lit from above. Its shading only ever helps its text.
+  const [high, low] = text === '#ffffff' ? [shop.color, tone(shop.color, 0, .1)] : [tone(shop.color, 255, .14), shop.color]
+  const reads = Math.min(contrast(shop.accent, high), contrast(shop.accent, low))
   const accent = reads >= 3 ? shop.accent : text
   const button = contrast(shop.color, PAGE) >= 3 ? shop.color : INK
-  for (const [name, value] of Object.entries({brand: shop.color, 'on-brand': text, shade, accent, 'accent-text': reads >= 4.5 ? accent : text, 'on-accent': textOn(accent),
+  for (const [name, value] of Object.entries({brand: shop.color, 'on-brand': text, high, low, accent, 'accent-high': tone(accent, 255, .12), 'accent-low': tone(accent, 0, .09), 'accent-text': reads >= 4.5 ? accent : text, 'on-accent': textOn(accent),
     deep: button, button, 'on-button': textOn(button)})) node.style.setProperty(`--${name}`, value)
   return node
 }
